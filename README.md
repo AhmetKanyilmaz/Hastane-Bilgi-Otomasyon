@@ -1,4 +1,5 @@
 # 🏥 Hastane Bilgi Otomasyon Sistemi
+[![Canlı Demo](https://img.shields.io/badge/Canl%C4%B1%20Demo-Sistemi%20%C4%B0nceleyin-blue?style=for-the-badge&logo=angular&logoColor=white)](https://AhmetKanyilmaz.github.io/Hastane-Bilgi-Otomasyon/)
 
 Modern hastane yönetim sistemi ile sağlık hizmetlerini dijitalleştirin! Angular 18 ve Material Design bileşenleri kullanılarak geliştirilmiş, kullanıcı dostu ve responsive tasarıma sahip kapsamlı bir çözüm.
 
