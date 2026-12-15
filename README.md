@@ -1,8 +1,4 @@
 # Hastane Bilgi Yönetim Sistemi (HBYS)
-
-> [!NOTE]
-> **Eğitim ve Portföy Amaçlı Frontend Demosu:** Bu proje Angular 20 ve Angular Material 20 ile geliştirilmiş, **tamamen sentetik/mock verilerle** tarayıcı içinde çalışan bir frontend uygulamasıdır. Gerçek bir sunucu tarafı kimlik doğrulama, veritabanı, SGK, MEDULA veya hastane bilgi sistemi entegrasyonu **içermez**.
-
 **Canlı Demo (GitHub Pages):** https://ahmetkanyilmaz.github.io/Hastane-Bilgi-Otomasyon/
 
 Kurumsal lacivert ve turkuaz tasarım diline sahip, **12 yerleşik rol** + dinamik özel rol desteği, işlem bazlı yetkilendirme (RBAC), modüller arası klinik/mali veri akışı ve rol tabanlı dinamik raporlama sunan modern Hastane Bilgi Yönetim Sistemi arayüzü.
