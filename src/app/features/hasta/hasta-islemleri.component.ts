@@ -57,23 +57,20 @@ import { HastaService } from './hasta.service';
     MatTooltipModule
   ],
   template: `
-    <div class="hasta-islemleri-container">
-      <!-- Header -->
-      <mat-toolbar color="primary" class="toolbar">
-        <mat-icon>people</mat-icon>
-        <span class="toolbar-title">Hasta İşlemleri</span>
-        <span class="spacer"></span>
-        <mat-chip-set>
-          <mat-chip class="stat-chip">
-            <mat-icon matChipAvatar>group</mat-icon>
-            Toplam: {{istatistikler.toplamHasta}}
-          </mat-chip>
-          <mat-chip class="stat-chip">
-            <mat-icon matChipAvatar>verified_user</mat-icon>
-            Aktif: {{istatistikler.aktifHasta}}
-          </mat-chip>
-        </mat-chip-set>
-      </mat-toolbar>
+    <div class="hbys-page">
+      <div class="hbys-module-header">
+        <div class="hbys-module-header__title">
+          <mat-icon>people</mat-icon>
+          <div>
+            <h2>Hasta İşlemleri</h2>
+            <p>Hasta arama, kayıt ve profil yönetimi</p>
+          </div>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <span class="hbys-badge hbys-badge--teal">Toplam: {{istatistikler.toplamHasta}}</span>
+          <span class="hbys-badge hbys-badge--success">Aktif: {{istatistikler.aktifHasta}}</span>
+        </div>
+      </div>
 
       <!-- Tabs -->
       <mat-tab-group class="tab-group" [(selectedIndex)]="selectedTab">

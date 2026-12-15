@@ -1,12 +1,15 @@
-<div class="doktor-randevu-container">
-  <mat-card>
-    <mat-card-header>
-      <mat-card-title>
-        <mat-icon>healing</mat-icon>
-        Doktor Listesi ve Randevu Alma
-      </mat-card-title>
-    </mat-card-header>
+<div class="hbys-page">
+  <div class="hbys-module-header">
+    <div class="hbys-module-header__title">
+      <mat-icon>healing</mat-icon>
+      <div>
+        <h2>Doktor Listesi ve Randevu Alma</h2>
+        <p>Branş, poliklinik ve uygun saatlere göre randevu planlama</p>
+      </div>
+    </div>
+  </div>
 
+  <mat-card class="hbys-card">
     <mat-card-content>
       <mat-tab-group [(selectedIndex)]="selectedTab">
         <!-- Doktor Arama ve Listesi -->

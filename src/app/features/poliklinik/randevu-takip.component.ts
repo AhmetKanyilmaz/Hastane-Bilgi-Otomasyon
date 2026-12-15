@@ -59,27 +59,21 @@ import { RandevuService } from './randevu.service';
     MatStepperModule
   ],
   template: `
-    <div class="randevu-container">
-      <!-- Header -->
-      <mat-toolbar color="primary" class="toolbar">
-        <mat-icon>event</mat-icon>
-        <span class="toolbar-title">Randevu Takip & Muayene Geçmişi</span>
-        <span class="spacer"></span>
-        <mat-chip-set>
-          <mat-chip class="stat-chip">
-            <mat-icon matChipAvatar>today</mat-icon>
-            Bugün: {{istatistikler.bugunkuRandevu}}
-          </mat-chip>
-          <mat-chip class="stat-chip">
-            <mat-icon matChipAvatar>schedule</mat-icon>
-            Bekleyen: {{istatistikler.bekleyenRandevu}}
-          </mat-chip>
-          <mat-chip class="stat-chip">
-            <mat-icon matChipAvatar>done</mat-icon>
-            Tamamlanan: {{istatistikler.tamamlananRandevu}}
-          </mat-chip>
-        </mat-chip-set>
-      </mat-toolbar>
+    <div class="hbys-page">
+      <div class="hbys-module-header">
+        <div class="hbys-module-header__title">
+          <mat-icon>event</mat-icon>
+          <div>
+            <h2>Randevu Takip & Muayene Geçmişi</h2>
+            <p>Günlük randevu akışı, durum takibi ve muayene geçmişi</p>
+          </div>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <span class="hbys-badge hbys-badge--teal">Bugün: {{istatistikler.bugunkuRandevu}}</span>
+          <span class="hbys-badge hbys-badge--warn">Bekleyen: {{istatistikler.bekleyenRandevu}}</span>
+          <span class="hbys-badge hbys-badge--success">Tamamlanan: {{istatistikler.tamamlananRandevu}}</span>
+        </div>
+      </div>
 
       <!-- Tabs -->
       <mat-tab-group class="tab-group" [(selectedIndex)]="selectedTab">

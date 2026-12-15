@@ -1,66 +1,51 @@
-<div class="ik-container">
-  <mat-card>
-    <mat-card-header>
-      <mat-card-title>
-        <mat-icon>groups</mat-icon>
-        İnsan Kaynakları Yönetimi
-      </mat-card-title>
-      <mat-card-subtitle>Personel, İzin ve Vardiya Takip Sistemi</mat-card-subtitle>
-    </mat-card-header>
-
-    <mat-card-content>
-      <!-- İstatistik Kartları -->
-      <div class="stats-row">
-        <mat-card class="stat-card">
-          <mat-card-content>
-            <div class="stat-content">
-              <mat-icon class="stat-icon personel-icon">groups</mat-icon>
-              <div class="stat-text">
-                <div class="stat-number">{{personeller.length}}</div>
-                <div class="stat-label">Toplam Personel</div>
-              </div>
-            </div>
-          </mat-card-content>
-        </mat-card>
-
-        <mat-card class="stat-card">
-          <mat-card-content>
-            <div class="stat-content">
-              <mat-icon class="stat-icon izin-icon">event_available</mat-icon>
-              <div class="stat-text">
-                <div class="stat-number">{{bekleyenIzinler.length}}</div>
-                <div class="stat-label">Bekleyen İzin</div>
-              </div>
-            </div>
-          </mat-card-content>
-        </mat-card>
-
-        <mat-card class="stat-card">
-          <mat-card-content>
-            <div class="stat-content">
-              <mat-icon class="stat-icon vardiya-icon">schedule</mat-icon>
-              <div class="stat-text">
-                <div class="stat-number">{{vardiyaPlanlari.length}}</div>
-                <div class="stat-label">Vardiya Planı</div>
-              </div>
-            </div>
-          </mat-card-content>
-        </mat-card>
-
-        <mat-card class="stat-card">
-          <mat-card-content>
-            <div class="stat-content">
-              <mat-icon class="stat-icon aktif-icon">person_check</mat-icon>
-              <div class="stat-text">
-                <div class="stat-number">{{getAktifPersonelSayisi()}}</div>
-                <div class="stat-label">Aktif Personel</div>
-              </div>
-            </div>
-          </mat-card-content>
-        </mat-card>
+<div class="hbys-page">
+  <div class="hbys-module-header">
+    <div class="hbys-module-header__title">
+      <mat-icon>groups</mat-icon>
+      <div>
+        <h2>İnsan Kaynakları Yönetimi</h2>
+        <p>Personel, İzin ve Vardiya Takip Sistemi</p>
       </div>
+    </div>
+  </div>
 
-      <mat-divider></mat-divider>
+  <!-- İstatistik Kartları -->
+  <div class="hbys-kpi-strip">
+    <mat-card class="hbys-card hbys-kpi-card">
+      <div>
+        <div class="hbys-kpi-label">Toplam Personel</div>
+        <div class="hbys-kpi-value">{{personeller.length}}</div>
+      </div>
+      <mat-icon class="hbys-kpi-icon">groups</mat-icon>
+    </mat-card>
+
+    <mat-card class="hbys-card hbys-kpi-card">
+      <div>
+        <div class="hbys-kpi-label">Bekleyen İzin</div>
+        <div class="hbys-kpi-value">{{bekleyenIzinler.length}}</div>
+      </div>
+      <mat-icon class="hbys-kpi-icon">event_available</mat-icon>
+    </mat-card>
+
+    <mat-card class="hbys-card hbys-kpi-card">
+      <div>
+        <div class="hbys-kpi-label">Vardiya Planı</div>
+        <div class="hbys-kpi-value">{{vardiyaPlanlari.length}}</div>
+      </div>
+      <mat-icon class="hbys-kpi-icon">schedule</mat-icon>
+    </mat-card>
+
+    <mat-card class="hbys-card hbys-kpi-card">
+      <div>
+        <div class="hbys-kpi-label">Aktif Personel</div>
+        <div class="hbys-kpi-value">{{getAktifPersonelSayisi()}}</div>
+      </div>
+      <mat-icon class="hbys-kpi-icon">person_check</mat-icon>
+    </mat-card>
+  </div>
+
+  <mat-card class="hbys-card">
+    <mat-card-content>
 
       <!-- Tab Menüsü -->
       <mat-tab-group [(selectedIndex)]="selectedTab">
