@@ -1,191 +1,178 @@
-# 🏥 Hastane Bilgi Otomasyon Sistemi
-[![Canlı Demo](https://img.shields.io/badge/Canl%C4%B1%20Demo-Sistemi%20%C4%B0nceleyin-blue?style=for-the-badge&logo=angular&logoColor=white)](https://AhmetKanyilmaz.github.io/Hastane-Bilgi-Otomasyon/)
+# Hastane Bilgi Yönetim Sistemi (HBYS)
 
-Modern hastane yönetim sistemi ile sağlık hizmetlerini dijitalleştirin! Angular 18 ve Material Design bileşenleri kullanılarak geliştirilmiş, kullanıcı dostu ve responsive tasarıma sahip kapsamlı bir çözüm.
+> [!NOTE]
+> **Eğitim ve Portföy Amaçlı Frontend Demosu:** Bu proje Angular 20 ve Angular Material 20 ile geliştirilmiş, **tamamen sentetik/mock verilerle** tarayıcı içinde çalışan bir frontend uygulamasıdır. Gerçek bir sunucu tarafı kimlik doğrulama, veritabanı, SGK, MEDULA veya hastane bilgi sistemi entegrasyonu **içermez**.
 
-## 📖 Uygulama Hakkında
+Kurumsal lacivert ve turkuaz tasarım diline sahip, **12 yerleşik rol** + dinamik özel rol desteği, işlem bazlı yetkilendirme (RBAC), modüller arası klinik/mali veri akışı ve rol tabanlı dinamik raporlama sunan modern Hastane Bilgi Yönetim Sistemi arayüzü.
 
-Bu proje, hastanelerin günlük operasyonlarını yönetmek için tasarlanmış eksiksiz bir bilgi otomasyon sistemidir. Hasta kabul işlemlerinden laboratuvar test sonuçlarına, poliklinik randevularından mali işlemlere kadar hastane süreçlerinin tamamını dijital ortamda yönetmenizi sağlar.
+---
 
-### 🎯 Temel Amaç
-- Hastane süreçlerinin dijitalleştirilmesi
-- Kağıt tabanlı işlemlerin minimize edilmesi  
-- Veri güvenliği ve erişim kontrolü
-- Kullanıcı dostu modern arayüz
-- Mobil uyumlu responsive tasarım
+## Modern Doktor Paneli
 
-### 👥 Hedef Kullanıcılar
-- **Hastane Yöneticileri** - Genel sistem yönetimi ve raporlama
-- **Doktorlar** - Hasta muayene ve tedavi takibi
-- **Hemşireler** - Hasta bakım süreçleri
-- **Laborantlar** - Test sonuçları ve numune takibi
-- **Mali Personel** - Faturalama ve tahsilat işlemleri
-- **İK Personeli** - Personel yönetimi ve vardiya planlama
+![Modern Doktor Paneli](docs/screenshots/doktor-ekrani.png)
 
-## 🚀 Özellikler
+*60/40 masaüstü bölünmüş görünüm: sol tarafta arama ve durum filtreli günlük hasta sırası + randevu zaman çizelgesi, sağ tarafta Özet, Muayene, Tetkikler ve Geçmiş sekmeleri (maskelenmiş TC kimlik gösterimi ile).*
 
-### 📋 Modüller
-- **🩺 Hasta İşlemleri** - Hasta kayıt, arama, kabul ve taburcu işlemleri
-- **🏥 Poliklinik** - Randevu sistemi, doktor programları ve muayene ekranları
-- **🧪 Laboratuvar** - Test talepleri, sonuç girişi ve laborant ekranı
-- **📱 Radyoloji** - Görüntüleme talepleri ve PACS sistemi
-- **💰 Mali İşler** - Faturalama, tahsilat ve mali raporlar
-- **👥 İnsan Kaynakları** - Personel yönetimi ve vardiya planlama
-- **📦 Stok Yönetimi** - Envanter takibi ve tedarikçi yönetimi
-- **📊 Raporlama** - Detaylı analiz ve performans raporları
+---
 
-### 🎨 Teknik Özellikler
-- **Angular 18** - Modern frontend framework
-- **Material Design** - Google Material bileşenleri
-- **TypeScript** - Tip güvenliği
-- **Responsive** - Mobil uyumlu tasarım
-- **Modüler Yapı** - Bakımı kolay kod organizasyonu
+## Temel Özellikler
 
-## 🛠️ Kurulum Rehberi
+- **Rol Bazlı Yetkilendirme (RBAC):** `authGuard` ve `roleGuard` ile korunan tüm rotalar, canlı rol/izin matrisine göre dinamik filtrelenen sidebar menüsü ve işlem bazlı izin kontrolleri.
+- **12 Yerleşik Rol + Dinamik Özel Rol:** `admin`, `hastane_yoneticisi`, `doktor`, `hemsire`, `laborant`, `radyoloji_teknisyeni`, `mali_personel`, `ik_personeli`, `depo_sorumlusu`, `sekreter`, `eczaci`, `hasta` ve çoklu rol atama desteği.
+- **En Az Yetki İlkesi:** `admin` rolü sistem, finans, İK, stok ve operasyonel raporlarla sınırlandırılmıştır; gereksiz klinik muayene/sonuç onaylama izinlerine sahip değildir.
+- **Modüller Arası Klinik & Mali Veri Akışı:** Doktor muayene istemleri otomatik olarak Laboratuvar ve Radyoloji kuyruklarına aktarılır; onaylanan sonuçlar doktor ekranına yansır ve faturalanabilir işlemler mükerrer önleme korumasıyla muhasebeye iletilir.
+- **Dinamik Raporlama & Apache ECharts:** Tüm istatistikler aktif servislerden dinamik hesaplanır; tarih/departman filtreleri, çizgi/sütun grafikleri ve yetki kontrollü CSV dışa aktarma sunar.
+- **Türkçe Yerelleştirme & Responsive Tasarım:** `tr-TR` tarih, saat ve `TRY (₺)` para birimi formatları; `390px`–`1920px` arası taşmasız responsive yerleşim.
 
-### ⚡ Sistem Gereksinimleri
-- **Node.js** v18.0 veya üzeri
-- **npm** v9.0 veya üzeri
-- **Angular CLI** v18.0 veya üzeri
-- **Git** (projeyi klonlamak için)
+---
 
-### 📥 Kurulum Adımları
+## Kullanıcı Rolleri ve Yetki Matrisi
 
-#### 1. Node.js Kurulumu
+| Rol | Ana Erişim Alanları | Temel İzinler |
+| --- | --- | --- |
+| `admin` | Admin Paneli, Mali İşler, İK, Stok, Raporlama (Mali/İK/Stok) | `admin:manage`, `fatura:manage`, `stok:manage`, `ik:manage`, `rapor:view`, `rapor:export` |
+| `hastane_yoneticisi` | Yönetimsel Özet, Mali İşler, İK, Stok, Raporlama (Mali/İK/Stok) | `fatura:manage`, `stok:manage`, `ik:manage`, `rapor:view`, `rapor:export` |
+| `doktor` | Doktor Paneli, Hastalar, Poliklinik, Lab, Radyoloji, Klinik Raporlar | `hasta:read`, `hasta:write`, `randevu:manage`, `muayene:write`, `istem:create`, `rapor:view`, `rapor:export` |
+| `hemsire` | Hastalar, Poliklinik, Randevular, Lab | `hasta:read`, `randevu:manage`, `istem:create` |
+| `laborant` | Laborant Ekranı, Laboratuvar, Radyoloji | `lab:process`, `lab:approve` |
+| `radyoloji_teknisyeni` | Radyoloji Ekranı | `radyoloji:process`, `radyoloji:approve` |
+| `mali_personel` | Mali İşler, Muhasebe, Stok, Mali/Stok Raporlar | `fatura:manage`, `stok:manage`, `rapor:view`, `rapor:export` |
+| `ik_personeli` | İnsan Kaynakları | `ik:manage` |
+| `depo_sorumlusu` | Stok Yönetimi | `stok:manage` |
+| `sekreter` | Hasta Kabul, Poliklinik, Randevular, Doktor Randevu | `hasta:read`, `hasta:write`, `randevu:manage` |
+| `eczaci` | Stok Yönetimi | `stok:manage` |
+| `hasta` | Randevularım, Doktor Randevu | `randevu:manage` |
+
+---
+
+## Admin Yönetim Paneli
+
+![Admin Yönetim Paneli](docs/screenshots/dashboard-admin.png)
+
+- Kullanıcı ekleme, güncelleme, departman ve **çoklu rol** atama.
+- Aktif/pasif hesap yönetimi (pasif hesapların oturum açması engellenir; son aktif `admin` pasifleştirilemez).
+- Dinamik rol oluşturma/düzenleme ve `ALL_PERMISSIONS` işlem bazlı izin matrisi (değişiklikler menülere ve rota guard'larına anında yansır).
+- Kullanıcı ve rol değişiklikleri için demo işlem geçmişi.
+
+---
+
+## Klinik ve İdari Modüller
+
+| Giriş Ekranı | Hasta İşlemleri |
+| --- | --- |
+| ![Giriş Ekranı](docs/screenshots/login.png) | ![Hasta İşlemleri](docs/screenshots/hastalar.png) |
+
+| Poliklinik Yönetimi | Randevu Takip |
+| --- | --- |
+| ![Poliklinik](docs/screenshots/poliklinik.png) | ![Randevu Takip](docs/screenshots/randevular.png) |
+
+| Doktor Randevu | Laboratuvar |
+| --- | --- |
+| ![Doktor Randevu](docs/screenshots/doktor-randevu.png) | ![Laboratuvar](docs/screenshots/laboratuvar.png) |
+
+| Radyoloji | Mali İşler |
+| --- | --- |
+| ![Radyoloji](docs/screenshots/radyoloji.png) | ![Mali İşler](docs/screenshots/mali-isler.png) |
+
+| İnsan Kaynakları | Stok Yönetimi |
+| --- | --- |
+| ![İnsan Kaynakları](docs/screenshots/insan-kaynaklari.png) | ![Stok Yönetimi](docs/screenshots/stok-yonetimi.png) |
+
+| Dinamik Raporlama (ECharts) | Tablet Görünümü (768×1024) |
+| --- | --- |
+| ![Raporlama](docs/screenshots/raporlama.png) | ![Tablet Responsive](docs/screenshots/insan-kaynaklari-tablet.png) |
+
+---
+
+## Modüller Arası İş Akışı Diyagramı
+
+```mermaid
+flowchart LR
+  A["Hasta Kaydı & Randevu"] --> B["Doktor Muayenesi"]
+  B --> C["Tetkik İstemi (Lab / Radyoloji)"]
+  C --> D["Laboratuvar / Radyoloji Kuyruğu"]
+  D --> E["Sonuç Girişi & Yetkili Onayı"]
+  E --> F["Doktor Sonuç Kontrolü"]
+  E --> G["Faturalandırma (Mükerrer Korumalı)"]
+  G --> H["Muhasebe & Tahsilat"]
+  A -.-> R["Rol Tabanlı Dinamik Raporlama & CSV"]
+  E -.-> R
+  H -.-> R
+```
+
+---
+
+## Kullanılan Teknolojiler
+
+- **Framework:** Angular `20.1` (`provideZonelessChangeDetection()`, standalone bileşenler, lazy-loaded rotalar)
+- **UI Kütüphanesi:** Angular Material `20.1` (Material 3 `mat.theme()`)
+- **Grafikler:** Apache ECharts `echarts/core` (tree-shaken `LineChart`, `BarChart`, `CanvasRenderer`)
+- **Dil & Reaktif Yapı:** TypeScript `5.8`, RxJS `7.8`, Angular Signals
+- **Test:** Karma `6.4` & Jasmine `5.8` (`ChromeHeadless`)
+
+---
+
+## Proje Mimarisi
+
+```text
+src/app/
+├── core/auth/          # RBAC yapılandırması, izinler ve authGuard / roleGuard
+├── components/
+│   ├── auth/           # Login ve Unauthorized ekranları
+│   └── layout/         # Lacivert/turkuaz uygulama kabuğu, navbar ve dinamik sidebar
+├── features/           # Lazy-loaded modüller (doktor-ekrani, hasta, poliklinik, lab, radyoloji, mali, ik, stok, raporlama, dashboard)
+├── models/             # TypeScript veri modelleri
+└── services/           # AuthService, PoliklinikService, RadyolojiService, StokService, InsanKaynaklariService, RaporlamaService
+```
+
+---
+
+## Demo Hesapları (Sentetik Veri)
+
+Tüm demo hesaplar için ortak şifre: `123456`
+
+| Rol | E-posta |
+| --- | --- |
+| Sistem Yöneticisi (`admin`) | `admin@hastane.com` |
+| Hastane Yöneticisi (`hastane_yoneticisi`) | `selim.karahan@hastane.com` |
+| Doktor (`doktor`) | `dr.ahmet@hastane.com` |
+| Hemşire (`hemsire`) | `zeynep.arslan@hastane.com` |
+| Laborant (`laborant`) | `ayse.kaya@hastane.com` |
+| Radyoloji Teknisyeni (`radyoloji_teknisyeni`) | `caner.yildiz@hastane.com` |
+| Mali Personel (`mali_personel`) | `mehmet.demir@hastane.com` |
+| İK Personeli (`ik_personeli`) | `gamze.celik@hastane.com` |
+| Depo Sorumlusu (`depo_sorumlusu`) | `burak.koc@hastane.com` |
+| Hasta Kabul / Sekreter (`sekreter`) | `elif.sahin@hastane.com` |
+| Eczacı (`eczaci`) | `murat.aydin@hastane.com` |
+| Hasta (`hasta`) | `deniz.ozturk@hastane.com` |
+
+---
+
+## Kurulum ve Çalıştırma
+
 ```bash
-# Node.js versiyonunu kontrol edin
-node --version
-npm --version
-
-# Eğer yüklü değilse nodejs.org'dan indirin
+npm ci
+npm start
 ```
 
-#### 2. Angular CLI Kurulumu
-```bash
-# Angular CLI'yi global olarak yükleyin
-npm install -g @angular/cli
-
-# Kurulumu doğrulayın
-ng version
-```
-
-#### 3. Projeyi Klonlama
-```bash
-# GitHub'dan projeyi klonlayın
-git clone https://github.com/AhmetKanyilmaz/Hastane-Bilgi-Otomasyon.git
-
-# Proje dizinine gidin
-cd Hastane-Bilgi-Otomasyon
-```
-
-#### 4. Bağımlılıkları Yükleme
-```bash
-# NPM paketlerini yükleyin
-npm install
-
-# Material Design bağımlılıklarını kontrol edin
-npm list @angular/material
-```
-
-#### 5. İlk Çalıştırma
-```bash
-# Geliştirme sunucusunu başlatın
-ng serve
-
-# Alternatif olarak farklı port kullanın
-ng serve --port 4201
-```
-
-#### 6. Tarayıcıda Görüntüleme
-- Ana sayfa: `http://localhost:4200/`
-- Geliştirici araçları ile responsive tasarımı test edin
-
-### 🚨 Sorun Giderme
-
-#### Node Modules Sorunu
-```bash
-# node_modules klasörünü temizleyin
-rm -rf node_modules package-lock.json
-npm install
-```
-
-#### Port Sorunu
-```bash
-# Farklı port kullanın
-ng serve --port 4201
-```
-
-#### Build Sorunu
-```bash
-# Cache'i temizleyin
-npm cache clean --force
-ng build --configuration production
-```
-
-## 🏃‍♂️ Çalıştırma
-
-### Geliştirme Sunucusu
+Tarayıcıda `http://localhost:4200` adresini açın.
 
 ```bash
-ng serve
+# Production build
+npm run build
+
+# Birim ve entegrasyon testleri
+npx ng test --watch=false --browsers=ChromeHeadless
 ```
 
-Tarayıcınızda `http://localhost:4200/` adresine gidin. Kaynak dosyalarını değiştirdiğinizde uygulama otomatik olarak yeniden yüklenir.
+---
 
-### Üretim Build
+## Test Sonuçları ve Performans Karşılaştırması
 
-```bash
-ng build
-```
-
-Build dosyaları `dist/` klasöründe oluşturulur.
-
-## 🧪 Test
-
-### Unit Testler
-
-```bash
-ng test
-```
-
-### End-to-End Testler
-
-```bash
-ng e2e
-```
-
-## 📁 Proje Yapısı
-
-```
-src/
-├── app/
-│   ├── components/          # Ortak bileşenler
-│   │   ├── layout/          # Layout bileşenleri (sidebar, navbar)
-│   │   └── auth/            # Kimlik doğrulama
-│   ├── features/            # Modül bileşenleri
-│   │   ├── laboratuvar/     # Laboratuvar modülü
-│   │   ├── poliklinik/      # Poliklinik modülü
-│   │   ├── hasta/           # Hasta işlemleri
-│   │   └── ...              # Diğer modüller
-│   ├── models/              # TypeScript modelleri
-│   ├── services/            # Angular servisler
-│   └── styles.scss          # Global stiller
-```
-
-## 🤝 Katkıda Bulunma
-
-1. Bu repoyu fork edin
-2. Feature branch oluşturun (`git checkout -b feature/yeni-ozellik`)
-3. Değişikliklerinizi commit edin (`git commit -am 'Yeni özellik eklendi'`)
-4. Branch'inizi push edin (`git push origin feature/yeni-ozellik`)
-5. Pull Request oluşturun
-
-## 📝 Lisans
-
-Bu proje MIT lisansı altında lisanslanmıştır.
-
-## 📞 İletişim
-
-Ahmet Emirhan Kanyılmaz - [@AhmetKanyilmaz](https://github.com/AhmetKanyilmaz)
-
-Proje Linki: [https://github.com/AhmetKanyilmaz/Hastane-Bilgi-Otomasyon](https://github.com/AhmetKanyilmaz/Hastane-Bilgi-Otomasyon)
+| Metrik | Başlangıç (`main` @ `4f62051`) | Release Candidate (`feature/rbac-ui-redesign`) |
+| --- | --- | --- |
+| **Initial Bundle (Raw)** | `636.38 kB` | `368.97 kB` (`-42%`) |
+| **Initial Bundle (Transfer)** | `156.69 kB` | `102.00 kB` |
+| **Bütçe Uyarıları** | `5` uyarı | `0` uyarı |
+| **Otomatik Testler** | `2 FAILED / 0 SUCCESS` | `41 SUCCESS / 0 FAILED` |
+| **Korunan Rotalar & Roller** | `0` korunan rota, `4` mock kullanıcı | `14` korunan rota, `12` yerleşik rol + özel rol |
