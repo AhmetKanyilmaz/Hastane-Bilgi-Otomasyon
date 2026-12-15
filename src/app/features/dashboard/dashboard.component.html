@@ -1,185 +1,336 @@
-<div class="dashboard-container">
-  <div class="welcome-section">
-    <mat-card class="welcome-card">
-      <mat-card-header>
-        <mat-card-title>
-          <mat-icon>dashboard</mat-icon>
-          Hastane Yönetim Sistemi Dashboard
-        </mat-card-title>
-        <mat-card-subtitle>Hoş Geldiniz - {{tarih | date:'dd MMMM yyyy, EEEE':'tr'}}</mat-card-subtitle>
-      </mat-card-header>
-    </mat-card>
-  </div>
-
-  <!-- İstatistik Kartları -->
-  <div class="stats-section">
-    <div class="stats-grid">
-      <mat-card class="stat-card">
-        <mat-card-content>
-          <div class="stat-content">
-            <div class="stat-icon">
-              <mat-icon [style.color]="'#2196f3'">people</mat-icon>
-            </div>
-            <div class="stat-info">
-              <div class="stat-number">{{istatistikler.gunlukHasta}}</div>
-              <div class="stat-label">Günlük Hasta</div>
-            </div>
-          </div>
-        </mat-card-content>
-      </mat-card>
-
-      <mat-card class="stat-card">
-        <mat-card-content>
-          <div class="stat-content">
-            <div class="stat-icon">
-              <mat-icon [style.color]="'#ff9800'">event</mat-icon>
-            </div>
-            <div class="stat-info">
-              <div class="stat-number">{{istatistikler.bekleyenRandevu}}</div>
-              <div class="stat-label">Bekleyen Randevu</div>
-            </div>
-          </div>
-        </mat-card-content>
-      </mat-card>
-
-      <mat-card class="stat-card">
-        <mat-card-content>
-          <div class="stat-content">
-            <div class="stat-icon">
-              <mat-icon [style.color]="'#4caf50'">medical_services</mat-icon>
-            </div>
-            <div class="stat-info">
-              <div class="stat-number">{{istatistikler.aktifTetkik}}</div>
-              <div class="stat-label">Aktif Tetkik</div>
-            </div>
-          </div>
-        </mat-card-content>
-      </mat-card>
-
-      <mat-card class="stat-card">
-        <mat-card-content>
-          <div class="stat-content">
-            <div class="stat-icon">
-              <mat-icon [style.color]="'#9c27b0'">check_circle</mat-icon>
-            </div>
-            <div class="stat-info">
-              <div class="stat-number">{{istatistikler.tamamlananIslem}}</div>
-              <div class="stat-label">Tamamlanan İşlem</div>
-            </div>
-          </div>
-        </mat-card-content>
-      </mat-card>
-
-      <mat-card class="stat-card">
-        <mat-card-content>
-          <div class="stat-content">
-            <div class="stat-icon">
-              <mat-icon [style.color]="'#f44336'">attach_money</mat-icon>
-            </div>
-            <div class="stat-info">
-              <div class="stat-number">{{istatistikler.gelirToplami | currency:'TRY':'symbol':'1.0-0'}}</div>
-              <div class="stat-label">Günlük Gelir</div>
-            </div>
-          </div>
-        </mat-card-content>
-      </mat-card>
+<div class="dashboard-workspace">
+  <header class="compact-header">
+    <div>
+      <h1>{{ isAdmin ? 'Sistem Yönetimi — Admin Paneli' : 'Hastane Yönetim Özeti' }}</h1>
+      <p>
+        Hoş geldiniz, {{ authService.currentUser()?.name }} •
+        {{ tarih | date:'dd MMMM yyyy, EEEE':'':'tr-TR' }}
+      </p>
     </div>
-  </div>
+    @if (isAdmin) {
+      <span class="hbys-badge hbys-badge--teal">
+        Frontend Demo • {{ roleDefinitions().length }} Rol • İşlem Bazlı Yetkilendirme
+      </span>
+    }
+  </header>
 
-  <!-- Hızlı Erişim -->
-  <div class="quick-access-section">
-    <mat-card class="quick-access-card">
-      <mat-card-header>
-        <mat-card-title>Hızlı Erişim</mat-card-title>
-      </mat-card-header>
-      <mat-card-content>
-        <div class="quick-access-grid">
-          <button mat-raised-button color="primary" routerLink="/radyoloji">
-            <mat-icon>medical_services</mat-icon>
-            Radyoloji Modülü
-          </button>
-          <button mat-raised-button color="accent" routerLink="/hastalar">
-            <mat-icon>people</mat-icon>
-            Hasta İşlemleri
-          </button>
-          <button mat-raised-button color="warn" routerLink="/randevular">
-            <mat-icon>event</mat-icon>
-            Randevu Yönetimi
-          </button>
-          <button mat-raised-button color="primary" routerLink="/doktor-ekrani">
-            <mat-icon>medical_services</mat-icon>
-            Doktor Ekranı
-          </button>
-          <button mat-raised-button routerLink="/doktor-randevu">
-            <mat-icon>person</mat-icon>
-            Doktor Randevu
-          </button>
-          <button mat-raised-button routerLink="/poliklinik">
-            <mat-icon>local_hospital</mat-icon>
-            Poliklinik
-          </button>
-          <button mat-raised-button routerLink="/mali-isler">
-            <mat-icon>account_balance</mat-icon>
-            Mali İşler
-          </button>
+  <section class="kpi-grid" aria-label="Temel göstergeler">
+    <div class="hbys-card kpi-item">
+      <div>
+        <div class="kpi-label">Günlük Hasta</div>
+        <div class="kpi-value">{{ istatistikler.gunlukHasta }}</div>
+      </div>
+      <mat-icon class="kpi-icon">people</mat-icon>
+    </div>
+
+    <div class="hbys-card kpi-item">
+      <div>
+        <div class="kpi-label">Bekleyen Randevu</div>
+        <div class="kpi-value">{{ istatistikler.bekleyenRandevu }}</div>
+      </div>
+      <mat-icon class="kpi-icon">event</mat-icon>
+    </div>
+
+    <div class="hbys-card kpi-item">
+      <div>
+        <div class="kpi-label">Aktif Tetkik</div>
+        <div class="kpi-value">{{ istatistikler.aktifTetkik }}</div>
+      </div>
+      <mat-icon class="kpi-icon">science</mat-icon>
+    </div>
+
+    <div class="hbys-card kpi-item">
+      <div>
+        <div class="kpi-label">Tamamlanan İşlem</div>
+        <div class="kpi-value">{{ istatistikler.tamamlananIslem }}</div>
+      </div>
+      <mat-icon class="kpi-icon">check_circle</mat-icon>
+    </div>
+
+    @if (canViewFinancials) {
+      <div class="hbys-card kpi-item">
+        <div>
+          <div class="kpi-label">Günlük Gelir</div>
+          <div class="kpi-value">{{ istatistikler.gelirToplami | currency:'TRY':'symbol':'1.0-0':'tr-TR' }}</div>
         </div>
-      </mat-card-content>
-    </mat-card>
-  </div>
+        <mat-icon class="kpi-icon">payments</mat-icon>
+      </div>
+    }
+  </section>
 
-  <!-- Ana İçerik -->
-  <div class="main-content">
-    <!-- Son Aktiviteler -->
-    <div class="content-left">
-      <mat-card class="activities-card">
-        <mat-card-header>
-          <mat-card-title>Son Aktiviteler</mat-card-title>
-        </mat-card-header>
-        <mat-card-content>
-          <div class="activities-list">
-            <div class="activity-item" *ngFor="let aktivite of sonAktiviteler">
-              <div class="activity-icon">
-                <mat-icon>{{aktivite.icon}}</mat-icon>
-              </div>
-              <div class="activity-content">
-                <div class="activity-header">
-                  <span class="activity-type">{{aktivite.tip}}</span>
-                  <span class="activity-time">{{aktivite.zaman}}</span>
+  @if (visibleQuickLinks.length > 0) {
+    <section class="hbys-card panel-box">
+      <div class="panel-head">
+        <h2>Hızlı Erişim</h2>
+        <span class="hbys-badge hbys-badge--neutral">{{ visibleQuickLinks.length }} modül</span>
+      </div>
+      <div class="quick-grid">
+        @for (link of visibleQuickLinks; track link.route) {
+          <button mat-stroked-button type="button" [routerLink]="link.route" class="quick-btn">
+            <mat-icon>{{ link.icon }}</mat-icon>
+            <span>{{ link.label }}</span>
+          </button>
+        }
+      </div>
+    </section>
+  }
+
+  @if (isAdmin) {
+    <section class="hbys-card panel-box" aria-label="RBAC ve kullanıcı yönetim paneli">
+      <mat-tab-group>
+        <mat-tab label="Kullanıcı Yönetimi ({{ authService.usersSignal().length }})">
+          <div class="tab-pad">
+            <div class="crud-grid">
+              <div class="list-col">
+                <div class="filter-row">
+                  <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                    <mat-label>Personel / Birim / E-posta Ara</mat-label>
+                    <input matInput [(ngModel)]="userSearch" placeholder="Ara..." />
+                    <mat-icon matSuffix>search</mat-icon>
+                  </mat-form-field>
+
+                  <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                    <mat-label>Rol</mat-label>
+                    <mat-select [(value)]="selectedRoleFilter">
+                      <mat-option value="">Tümü</mat-option>
+                      @for (r of roleDefinitions(); track r.id) {
+                        <mat-option [value]="r.id">{{ r.label }}</mat-option>
+                      }
+                    </mat-select>
+                  </mat-form-field>
+
+                  <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                    <mat-label>Durum</mat-label>
+                    <mat-select [(value)]="selectedStatusFilter">
+                      <mat-option value="">Tümü</mat-option>
+                      <mat-option value="aktif">Aktif</mat-option>
+                      <mat-option value="pasif">Pasif</mat-option>
+                    </mat-select>
+                  </mat-form-field>
                 </div>
-                <div class="activity-description">{{aktivite.aciklama}}</div>
-                <div class="activity-patient">Hasta: {{aktivite.hasta}}</div>
+
+                <div class="table-wrap">
+                  <table mat-table [dataSource]="filteredUsers" class="admin-table">
+                    <ng-container matColumnDef="name">
+                      <th mat-header-cell *matHeaderCellDef>Kullanıcı</th>
+                      <td mat-cell *matCellDef="let u">
+                        <div class="cell-strong">{{ u.name }}</div>
+                        <div class="cell-sub">{{ u.email }}</div>
+                      </td>
+                    </ng-container>
+
+                    <ng-container matColumnDef="role">
+                      <th mat-header-cell *matHeaderCellDef>Roller</th>
+                      <td mat-cell *matCellDef="let u">
+                        <div class="chip-wrap">
+                          @for (r of authService.getUserRoles(u); track r) {
+                            <span class="hbys-badge hbys-badge--teal">{{ authService.getRoleDisplayName(r) }}</span>
+                          }
+                        </div>
+                      </td>
+                    </ng-container>
+
+                    <ng-container matColumnDef="department">
+                      <th mat-header-cell *matHeaderCellDef>Departman</th>
+                      <td mat-cell *matCellDef="let u">{{ u.department || '-' }}</td>
+                    </ng-container>
+
+                    <ng-container matColumnDef="status">
+                      <th mat-header-cell *matHeaderCellDef>Durum</th>
+                      <td mat-cell *matCellDef="let u">
+                        <span class="hbys-badge" [ngClass]="u.aktif !== false ? 'hbys-badge--success' : 'hbys-badge--danger'">
+                          {{ u.aktif !== false ? 'Aktif' : 'Pasif' }}
+                        </span>
+                      </td>
+                    </ng-container>
+
+                    <ng-container matColumnDef="actions">
+                      <th mat-header-cell *matHeaderCellDef>İşlem</th>
+                      <td mat-cell *matCellDef="let u">
+                        <button mat-button type="button" (click)="editUser(u)">Düzenle</button>
+                        <button mat-button type="button" (click)="toggleUserStatus(u)">
+                          {{ u.aktif !== false ? 'Pasifleştir' : 'Aktifleştir' }}
+                        </button>
+                      </td>
+                    </ng-container>
+
+                    <tr mat-header-row *matHeaderRowDef="userColumns"></tr>
+                    <tr mat-row *matRowDef="let row; columns: userColumns"></tr>
+                  </table>
+                </div>
+              </div>
+
+              <div class="form-col">
+                <h3>{{ editingUserId ? 'Kullanıcı Güncelle' : 'Yeni Kullanıcı Ekle' }}</h3>
+                <div class="form-stack">
+                  <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                    <mat-label>Ad Soyad</mat-label>
+                    <input matInput [(ngModel)]="userForm.name" />
+                  </mat-form-field>
+
+                  <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                    <mat-label>E-posta</mat-label>
+                    <input matInput [(ngModel)]="userForm.email" />
+                  </mat-form-field>
+
+                  <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                    <mat-label>Departman</mat-label>
+                    <input matInput [(ngModel)]="userForm.department" />
+                  </mat-form-field>
+
+                  <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                    <mat-label>Ana Rol</mat-label>
+                    <mat-select [(ngModel)]="userForm.role">
+                      @for (r of roleDefinitions(); track r.id) {
+                        <mat-option [value]="r.id">{{ r.label }}</mat-option>
+                      }
+                    </mat-select>
+                  </mat-form-field>
+
+                  <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                    <mat-label>Ek Roller (Çoklu Rol)</mat-label>
+                    <mat-select [(ngModel)]="userForm.roles" multiple>
+                      @for (r of roleDefinitions(); track r.id) {
+                        <mat-option [value]="r.id">{{ r.label }}</mat-option>
+                      }
+                    </mat-select>
+                  </mat-form-field>
+
+                  <mat-checkbox [(ngModel)]="userForm.aktif">Hesap Aktif</mat-checkbox>
+
+                  <div class="form-actions">
+                    <button mat-raised-button type="button" class="btn-teal" (click)="saveUser()">
+                      {{ editingUserId ? 'Güncelle' : 'Kullanıcı Ekle' }}
+                    </button>
+                    @if (editingUserId) {
+                      <button mat-stroked-button type="button" (click)="resetUserForm()">İptal</button>
+                    }
+                  </div>
+                </div>
               </div>
             </div>
           </div>
-        </mat-card-content>
-      </mat-card>
+        </mat-tab>
+
+        <mat-tab label="Roller & İzin Matrisi ({{ roleDefinitions().length }})">
+          <div class="tab-pad">
+            <div class="crud-grid">
+              <div class="list-col role-list">
+                @for (r of roleDefinitions(); track r.id) {
+                  <div class="role-row">
+                    <div>
+                      <div class="cell-strong">{{ r.label }} <code>({{ r.id }})</code></div>
+                      <div class="cell-sub">Varsayılan: {{ r.defaultRoute }} • {{ r.permissions.length }} işlem izni</div>
+                    </div>
+                    <button mat-stroked-button type="button" (click)="editRole(r.id)">İzinleri Düzenle</button>
+                  </div>
+                }
+              </div>
+
+              <div class="form-col">
+                <h3>{{ editingRoleId ? 'Rol & İzin Düzenle' : 'Yeni Rol Oluştur' }}</h3>
+                <div class="form-stack">
+                  <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                    <mat-label>Rol Kodu</mat-label>
+                    <input matInput [(ngModel)]="roleForm.id" [disabled]="!!editingRoleId" placeholder="ornek_rol" />
+                  </mat-form-field>
+
+                  <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                    <mat-label>Rol Adı</mat-label>
+                    <input matInput [(ngModel)]="roleForm.label" placeholder="Örnek Rol" />
+                  </mat-form-field>
+
+                  <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                    <mat-label>Varsayılan Rota</mat-label>
+                    <input matInput [(ngModel)]="roleForm.defaultRoute" />
+                  </mat-form-field>
+
+                  <div class="perm-box">
+                    <div class="cell-strong">İşlem Bazlı İzinler</div>
+                    <div class="perm-grid">
+                      @for (p of allPermissions; track p.key) {
+                        <mat-checkbox
+                          [checked]="roleForm.permissions.includes(p.key)"
+                          (change)="toggleRolePermission(p.key, $event.checked)"
+                        >
+                          {{ p.label }}
+                        </mat-checkbox>
+                      }
+                    </div>
+                  </div>
+
+                  <div class="form-actions">
+                    <button mat-raised-button type="button" class="btn-teal" (click)="saveRole()">
+                      {{ editingRoleId ? 'Rolü Kaydet' : 'Rol Oluştur' }}
+                    </button>
+                    @if (editingRoleId) {
+                      <button mat-stroked-button type="button" (click)="resetRoleForm()">Yeni Rol</button>
+                    }
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </mat-tab>
+
+        <mat-tab label="Demo İşlem Geçmişi ({{ authService.auditLogs().length }})">
+          <div class="tab-pad list-stack">
+            @for (log of authService.auditLogs(); track log.id) {
+              <div class="role-row">
+                <div>
+                  <div class="cell-strong">{{ log.action }} — {{ log.target }}</div>
+                  <div class="cell-sub">{{ log.actor }} • {{ log.timestamp | date:'dd.MM.yyyy HH:mm:ss':'':'tr-TR' }}</div>
+                </div>
+                <span class="hbys-badge" [ngClass]="log.status === 'Başarılı' ? 'hbys-badge--success' : 'hbys-badge--danger'">
+                  {{ log.status }}
+                </span>
+              </div>
+            }
+          </div>
+        </mat-tab>
+      </mat-tab-group>
+    </section>
+  }
+
+  <section class="bottom-grid">
+    <div class="hbys-card panel-box">
+      <div class="panel-head">
+        <h2>Son Aktiviteler</h2>
+      </div>
+      <div class="list-stack">
+        @for (aktivite of sonAktiviteler; track aktivite.id) {
+          <div class="activity-row">
+            <div class="act-icon">
+              <mat-icon>{{ aktivite.icon }}</mat-icon>
+            </div>
+            <div class="act-body">
+              <div class="act-top">
+                <span class="hbys-badge hbys-badge--teal">{{ aktivite.tip }}</span>
+                <span class="cell-sub">{{ aktivite.zaman }}</span>
+              </div>
+              <div class="act-desc">{{ aktivite.aciklama }}</div>
+              <div class="cell-sub">Hasta: {{ aktivite.hasta }}</div>
+            </div>
+          </div>
+        }
+      </div>
     </div>
 
-    <!-- Bölüm Performansı -->
-    <div class="content-right">
-      <mat-card class="performance-card">
-        <mat-card-header>
-          <mat-card-title>Bölüm Performansı</mat-card-title>
-        </mat-card-header>
-        <mat-card-content>
-          <div class="performance-list">
-            <div class="performance-item" *ngFor="let bolum of bolumPerformansi">
-              <div class="performance-header">
-                <span class="department-name">{{bolum.bolum}}</span>
-                <span class="performance-percentage">%{{bolum.yuzde}}</span>
-              </div>
-              <div class="performance-details">
-                <span class="performance-numbers">{{bolum.gerceklesen}} / {{bolum.gunlukHedef}}</span>
-              </div>
-              <mat-progress-bar 
-                mode="determinate" 
-                [value]="bolum.yuzde"
-                [color]="getPerformanceColor(bolum.yuzde)">
-              </mat-progress-bar>
+    <div class="hbys-card panel-box">
+      <div class="panel-head">
+        <h2>Bölüm Performansı</h2>
+      </div>
+      <div class="list-stack">
+        @for (bolum of bolumPerformansi; track bolum.bolum) {
+          <div class="perf-row">
+            <div class="perf-top">
+              <strong>{{ bolum.bolum }}</strong>
+              <span>{{ bolum.gerceklesen }} / {{ bolum.gunlukHedef }} (%{{ bolum.yuzde }})</span>
             </div>
+            <mat-progress-bar mode="determinate" [value]="bolum.yuzde"></mat-progress-bar>
           </div>
-        </mat-card-content>
-      </mat-card>
+        }
+      </div>
     </div>
-  </div>
+  </section>
 </div>

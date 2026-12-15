@@ -34,55 +34,44 @@ import { LabIslem } from '../../models/laboratuvar.model';
     MatBadgeModule
   ],
   template: `
-    <div class="laboratuvar-container">
-      <mat-card class="header-card">
-        <mat-card-header>
-          <mat-card-title>
-            <mat-icon>biotech</mat-icon>
-            Laboratuvar Yönetim Sistemi
-          </mat-card-title>
-          <mat-card-subtitle>Laboratuvar testleri, sonuçları ve raporlama</mat-card-subtitle>
-        </mat-card-header>
-      </mat-card>
+    <div class="hbys-page">
+      <div class="hbys-module-header">
+        <div class="hbys-module-header__title">
+          <mat-icon>biotech</mat-icon>
+          <div>
+            <h2>Laboratuvar Yönetim Sistemi</h2>
+            <p>Laboratuvar testleri, sonuçları ve raporlama</p>
+          </div>
+        </div>
+      </div>
 
-      <div class="stats-grid">
-        <mat-card class="stat-card">
-          <mat-card-content>
-            <div class="stat-content">
-              <mat-icon color="primary">assignment</mat-icon>
-              <div class="stat-info">
-                <div class="stat-number">{{istatistikler.bekleyenTest}}</div>
-                <div class="stat-label">Bekleyen Test</div>
-              </div>
-            </div>
-          </mat-card-content>
+      <div class="hbys-kpi-strip">
+        <mat-card class="hbys-card hbys-kpi-card">
+          <div>
+            <div class="hbys-kpi-label">Bekleyen Test</div>
+            <div class="hbys-kpi-value">{{istatistikler.bekleyenTest}}</div>
+          </div>
+          <mat-icon class="hbys-kpi-icon">assignment</mat-icon>
         </mat-card>
 
-        <mat-card class="stat-card">
-          <mat-card-content>
-            <div class="stat-content">
-              <mat-icon color="accent">schedule</mat-icon>
-              <div class="stat-info">
-                <div class="stat-number">{{istatistikler.islemeAlindi}}</div>
-                <div class="stat-label">İşleme Alındı</div>
-              </div>
-            </div>
-          </mat-card-content>
+        <mat-card class="hbys-card hbys-kpi-card">
+          <div>
+            <div class="hbys-kpi-label">İşleme Alındı</div>
+            <div class="hbys-kpi-value">{{istatistikler.islemeAlindi}}</div>
+          </div>
+          <mat-icon class="hbys-kpi-icon">schedule</mat-icon>
         </mat-card>
 
-        <mat-card class="stat-card">
-          <mat-card-content>
-            <div class="stat-content">
-              <mat-icon color="warn">check_circle</mat-icon>
-              <div class="stat-info">
-                <div class="stat-number">{{istatistikler.tamamlandi}}</div>
-                <div class="stat-label">Tamamlandı</div>
-              </div>
-            </div>
-          </mat-card-content>
+        <mat-card class="hbys-card hbys-kpi-card">
+          <div>
+            <div class="hbys-kpi-label">Tamamlandı</div>
+            <div class="hbys-kpi-value">{{istatistikler.tamamlandi}}</div>
+          </div>
+          <mat-icon class="hbys-kpi-icon">check_circle</mat-icon>
         </mat-card>
       </div>
 
+      <mat-card class="hbys-card">
       <mat-tab-group class="main-tabs">
         <!-- İş Listesi Tab -->
         <mat-tab label="İş Listesi ({{bekleyenIslemler.length}})">
@@ -244,73 +233,11 @@ import { LabIslem } from '../../models/laboratuvar.model';
           </div>
         </mat-tab>
       </mat-tab-group>
+      </mat-card>
     </div>
   `,
   styles: [`
-    .laboratuvar-container {
-      padding: 20px;
-      max-width: 1400px;
-      margin: 0 auto;
-    }
-
-    .header-card {
-      margin-bottom: 30px;
-      background: linear-gradient(135deg, #4caf50 0%, #2e7d32 100%);
-      color: white;
-    }
-
-    .header-card mat-card-title {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      color: white;
-    }
-
-    .header-card mat-card-subtitle {
-      color: rgba(255, 255, 255, 0.8);
-    }
-
-    .stats-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-      gap: 20px;
-      margin-bottom: 30px;
-    }
-
-    .stat-card {
-      transition: transform 0.2s ease;
-    }
-
-    .stat-card:hover {
-      transform: translateY(-3px);
-    }
-
-    .stat-content {
-      display: flex;
-      align-items: center;
-      gap: 15px;
-    }
-
-    .stat-info {
-      flex: 1;
-    }
-
-    .stat-number {
-      font-size: 24px;
-      font-weight: 600;
-      color: #333;
-    }
-
-    .stat-label {
-      font-size: 14px;
-      color: #666;
-    }
-
-    .main-tabs {
-      background: white;
-      border-radius: 8px;
-      box-shadow: 0 2px 8px rgba(0,0,0,0.1);
-    }
+    .main-tabs { background: var(--hbys-surface); }
 
     .tab-content {
       padding: 20px;

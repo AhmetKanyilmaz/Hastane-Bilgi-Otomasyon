@@ -49,9 +49,9 @@ import { Fatura } from '../../models/fatura.model';
         <mat-card class="stat-card">
           <mat-card-content>
             <div class="stat-content">
-              <mat-icon color="primary">attach_money</mat-icon>
+              <mat-icon color="primary">payments</mat-icon>
               <div class="stat-info">
-                <div class="stat-number">{{istatistikler.gunlukGelir | currency:'TRY':'symbol':'1.0-0'}}</div>
+                <div class="stat-number">{{istatistikler.gunlukGelir | currency:'TRY':'symbol':'1.0-0':'tr-TR'}}</div>
                 <div class="stat-label">Günlük Gelir</div>
               </div>
             </div>
@@ -340,26 +340,35 @@ import { Fatura } from '../../models/fatura.model';
   `,
   styles: [`
     .mali-container {
-      padding: 20px;
-      max-width: 1400px;
-      margin: 0 auto;
+      padding: 4px 0;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
     }
 
     .header-card {
-      margin-bottom: 30px;
-      background: linear-gradient(135deg, #ff9800 0%, #f57c00 100%);
-      color: white;
+      background: var(--hbys-surface);
+      color: var(--hbys-navy-900);
+      border: 1px solid var(--hbys-border);
+      border-left: 4px solid var(--hbys-teal-600);
     }
 
     .header-card mat-card-title {
       display: flex;
       align-items: center;
-      gap: 10px;
-      color: white;
+      gap: 8px;
+      color: var(--hbys-navy-900);
+      font-size: 17px;
+      font-weight: 700;
+    }
+
+    .header-card mat-icon {
+      color: var(--hbys-teal-600);
     }
 
     .header-card mat-card-subtitle {
-      color: rgba(255, 255, 255, 0.8);
+      color: var(--hbys-text-subtle);
+      font-size: 12.5px;
     }
 
     .stats-grid {

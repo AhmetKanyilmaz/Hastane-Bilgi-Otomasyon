@@ -1,6 +1,8 @@
-import { Injectable } from '@angular/core';
+import { Injectable, inject } from '@angular/core';
 import { BehaviorSubject, Observable, of } from 'rxjs';
 import { LabIslem, LabSonuc, LabDeger } from '../../models/laboratuvar.model';
+import { AuthService } from '../../services/auth.service';
+import { FaturalandirmaService } from '../faturalama/faturalama.service';
 
 @Injectable({
   providedIn: 'root'
@@ -129,6 +131,8 @@ export class LabService {
 
   private selectedIslemSubject = new BehaviorSubject<LabIslem | null>(null);
   public selectedIslem$ = this.selectedIslemSubject.asObservable();
+  private readonly authService = inject(AuthService);
+  private readonly faturalandirmaService = inject(FaturalandirmaService);
 
   constructor() {}
 
@@ -160,14 +164,67 @@ export class LabService {
     return of(false);
   }
 
+  enqueueFromPoliklinik(istem: {
+    istemId: string;
+    hastaId: string;
+    hastaAdi: string;
+    hastaTcKimlik?: string;
+    muayeneId?: string;
+    testAdi: string;
+    kategori: string;
+    acilDurum: boolean;
+    doktorAdi: string;
+    doktorNotu?: string;
+  }): LabIslem {
+    const duplicate = this.mockLabIslemleri.find(
+      (i) =>
+        i.hastaId === istem.hastaId &&
+        i.testAdi === istem.testAdi &&
+        ((i as any).muayeneId || '') === (istem.muayeneId || '') &&
+        i.durum !== 'Tamamlandı'
+    );
+    if (duplicate) {
+      return duplicate;
+    }
+
+    const parts = istem.hastaAdi.trim().split(/\s+/);
+    const yeniIslem: LabIslem & { muayeneId?: string } = {
+      id: `lab-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+      istemId: istem.istemId,
+      hastaId: istem.hastaId,
+      muayeneId: istem.muayeneId,
+      hasta: {
+        ad: parts[0] || 'Hasta',
+        soyad: parts.slice(1).join(' ') || '',
+        tcKimlik: istem.hastaTcKimlik || '00000000000',
+        yas: 35,
+        cinsiyet: 'Belirtilmedi',
+      },
+      testAdi: istem.testAdi,
+      kategori: istem.kategori || 'Biyokimya',
+      istenmeTarihi: new Date(),
+      doktor: istem.doktorAdi,
+      departman: 'Poliklinik',
+      durum: 'Bekliyor',
+      oncelik: istem.acilDurum ? 'Acil' : 'Normal',
+      ornekTipi: 'Kan',
+      barkod: this.getBarkod(),
+      notlar: istem.doktorNotu,
+    };
+
+    this.mockLabIslemleri.unshift(yeniIslem);
+    return yeniIslem;
+  }
+
   saveSonuc(islemId: string, sonucData: any): Observable<LabSonuc> {
     const islem = this.mockLabIslemleri.find(i => i.id === islemId);
     if (!islem) {
       throw new Error('İşlem bulunamadı');
     }
 
+    const activeUser = this.authService.getCurrentUser();
     const yeniSonuc: LabSonuc = {
-      id: Date.now().toString(),
+      id: `sonuc-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
       istemId: islem.istemId,
       hastaId: islem.hastaId,
       testAdi: islem.testAdi,
@@ -176,29 +233,43 @@ export class LabService {
       sonucTarihi: new Date(),
       sonuclar: sonucData.sonuclar || [],
       doktorYorumu: sonucData.doktorYorumu || '',
-      laborantId: '2', // Current laborant
-      laborant: 'Ayşe Kaya',
+      laborantId: activeUser?.id || '2',
+      laborant: activeUser?.name || 'Laborant',
       durum: 'Onay Bekliyor',
       kritikDegerler: sonucData.kritikDegerler || [],
       referansAraligi: sonucData.referansAraligi || ''
     };
 
     this.mockLabSonuclari.push(yeniSonuc);
-    
-    // İşlem durumunu güncelle
     islem.durum = 'Tamamlandı';
 
-    console.log('Sonuç kaydedildi:', yeniSonuc);
     return of(yeniSonuc);
   }
 
   onaylaServic(sonucId: string): Observable<boolean> {
+    if (this.authService.getCurrentUser() && !this.authService.hasPermission('lab:approve')) {
+      return of(false);
+    }
+
     const sonuc = this.mockLabSonuclari.find(s => s.id === sonucId);
     if (sonuc) {
       sonuc.durum = 'Onaylandı';
+      this.faturalandirmaService.addBillableAction({
+        referenceId: `lab:${sonuc.id}`,
+        hastaId: sonuc.hastaId,
+        hizmetAdi: sonuc.testAdi,
+        kategori: 'Test',
+        tutar: 185,
+      });
       return of(true);
     }
     return of(false);
+  }
+
+  getApprovedSonuclarByHasta(hastaId: string): LabSonuc[] {
+    return this.mockLabSonuclari.filter(
+      (s) => s.hastaId === hastaId && s.durum === 'Onaylandı'
+    );
   }
 
   getSonuclar(): Observable<LabSonuc[]> {

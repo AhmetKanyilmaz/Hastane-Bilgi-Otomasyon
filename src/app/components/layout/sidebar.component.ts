@@ -1,380 +1,365 @@
-import { Component, Input } from '@angular/core';
+import { Component, EventEmitter, Input, Output, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { RouterModule } from '@angular/router';
-import { MatListModule } from '@angular/material/list';
 import { MatIconModule } from '@angular/material/icon';
-import { MatExpansionModule } from '@angular/material/expansion';
-import { MatDividerModule } from '@angular/material/divider';
 import { User } from '../../models/user.model';
+import { AuthService } from '../../services/auth.service';
+import { ROUTE_ROLES, UserRole, getEffectiveRoles } from '../../core/auth/rbac.config';
 
-interface MenuItem {
-  name: string;
+export interface NavItem {
+  label: string;
   icon: string;
-  route?: string;
-  children?: MenuItem[];
-  roles: string[];
+  route: string;
+  roles: UserRole[];
 }
+
+export interface NavSection {
+  title: string;
+  items: NavItem[];
+}
+
+export const SIDEBAR_SECTIONS: NavSection[] = [
+  {
+    title: 'Ana Menü',
+    items: [
+      {
+        label: 'Dashboard',
+        icon: 'dashboard',
+        route: '/dashboard',
+        roles: ROUTE_ROLES.dashboard,
+      },
+    ],
+  },
+  {
+    title: 'Klinik Modüller',
+    items: [
+      {
+        label: 'Hasta İşlemleri',
+        icon: 'people',
+        route: '/hastalar',
+        roles: ROUTE_ROLES.hastalar,
+      },
+      {
+        label: 'Poliklinik',
+        icon: 'local_hospital',
+        route: '/poliklinik',
+        roles: ROUTE_ROLES.poliklinik,
+      },
+      {
+        label: 'Doktor Ekranı',
+        icon: 'medical_services',
+        route: '/doktor-ekrani',
+        roles: ROUTE_ROLES.doktorEkrani,
+      },
+      {
+        label: 'Randevu Takip',
+        icon: 'event_note',
+        route: '/randevular',
+        roles: ROUTE_ROLES.randevular,
+      },
+      {
+        label: 'Doktor Randevu',
+        icon: 'calendar_month',
+        route: '/doktor-randevu',
+        roles: ROUTE_ROLES.doktorRandevu,
+      },
+      {
+        label: 'Laboratuvar',
+        icon: 'science',
+        route: '/laboratuvar',
+        roles: ROUTE_ROLES.laboratuvar,
+      },
+      {
+        label: 'Laborant Ekranı',
+        icon: 'biotech',
+        route: '/laborant-ekrani',
+        roles: ROUTE_ROLES.laborantEkrani,
+      },
+      {
+        label: 'Radyoloji',
+        icon: 'radiology',
+        route: '/radyoloji',
+        roles: ROUTE_ROLES.radyoloji,
+      },
+    ],
+  },
+  {
+    title: 'İdari ve Mali Modüller',
+    items: [
+      {
+        label: 'Mali İşler',
+        icon: 'account_balance',
+        route: '/mali-isler',
+        roles: ROUTE_ROLES.maliIsler,
+      },
+      {
+        label: 'Muhasebe Ekranı',
+        icon: 'receipt_long',
+        route: '/muhasebe-ekrani',
+        roles: ROUTE_ROLES.muhasebeEkrani,
+      },
+      {
+        label: 'İnsan Kaynakları',
+        icon: 'groups',
+        route: '/insan-kaynaklari',
+        roles: ROUTE_ROLES.insanKaynaklari,
+      },
+      {
+        label: 'Stok Yönetimi',
+        icon: 'inventory_2',
+        route: '/stok-yonetimi',
+        roles: ROUTE_ROLES.stokYonetimi,
+      },
+      {
+        label: 'Raporlama',
+        icon: 'assessment',
+        route: '/raporlama',
+        roles: ROUTE_ROLES.raporlama,
+      },
+    ],
+  },
+];
 
 @Component({
   selector: 'app-sidebar',
   standalone: true,
-  imports: [
-    CommonModule,
-    RouterModule,
-    MatListModule,
-    MatIconModule,
-    MatExpansionModule,
-    MatDividerModule
-  ],
+  imports: [CommonModule, RouterModule, MatIconModule],
   template: `
-    <nav class="sidebar">
-      <!-- Üst Kullanıcı Paneli -->
-      <div class="user-panel">
-        <div class="user-icon">
-          <mat-icon>account_circle</mat-icon>
+    <nav class="sidebar" aria-label="Ana navigasyon">
+      <div class="brand-header">
+        <div class="brand-badge">
+          <mat-icon>local_hospital</mat-icon>
         </div>
-        <div class="user-info">
-          <span class="user-name">{{ currentUser.name }}</span>
-          <span class="user-role">{{ getRoleDisplayName(currentUser.role) }}</span>
+        <div class="brand-text">
+          <span class="brand-name">HBYS</span>
+          <span class="brand-sub">Klinik Portal</span>
         </div>
       </div>
 
-      <!-- Menü Listesi -->
-      <ul class="menu-list">
-        <li class="menu-header">Ana Menü</li>
-        <li>
-          <a routerLink="/dashboard" routerLinkActive="active">
-            <mat-icon>dashboard</mat-icon>
-            <span>Dashboard</span>
-          </a>
-        </li>
-
-        <li class="menu-header">Klinik Modüller</li>
-        <li *ngFor="let item of menuItems.klinik" class="menu-item has-submenu" [class.active]="isExpanded(item.key)">
-          <div (click)="toggleMenu(item.key)" style="cursor: pointer; display: flex; align-items: center; padding: 15px 20px; color: #333; transition: background-color 0.3s, color 0.3s;">
-            <mat-icon style="font-size: 18px; width: 25px; margin-right: 15px; color: #555;">{{ item.icon }}</mat-icon>
-            <span style="flex-grow: 1;">{{ item.name }}</span>
-            <mat-icon class="arrow" style="margin-left: auto; font-size: 16px; transition: transform 0.3s ease;">{{ getExpandIcon(item.key) }}</mat-icon>
+      @if (currentUser) {
+        <div class="user-panel">
+          <div class="user-icon">
+            <mat-icon>account_circle</mat-icon>
           </div>
-          <ul class="submenu">
-            <li *ngFor="let child of item.children">
-              <a [routerLink]="child.route" routerLinkActive="active">{{ child.name }}</a>
-            </li>
-          </ul>
-        </li>
-
-        <li class="menu-header">İdari ve Mali Modüller</li>
-        <li *ngFor="let item of menuItems.idari" class="menu-item has-submenu" [class.active]="isExpanded(item.key)">
-          <div (click)="toggleMenu(item.key)" style="cursor: pointer; display: flex; align-items: center; padding: 15px 20px; color: #333; transition: background-color 0.3s, color 0.3s;">
-            <mat-icon style="font-size: 18px; width: 25px; margin-right: 15px; color: #555;">{{ item.icon }}</mat-icon>
-            <span style="flex-grow: 1;">{{ item.name }}</span>
-            <mat-icon class="arrow" style="margin-left: auto; font-size: 16px; transition: transform 0.3s ease;">{{ getExpandIcon(item.key) }}</mat-icon>
+          <div class="user-info">
+            <span class="user-name">{{ currentUser.name }}</span>
+            <span class="user-role">{{ authService.getRoleDisplayName(currentUser.role) }}</span>
           </div>
-          <ul class="submenu">
-            <li *ngFor="let child of item.children">
-              <a [routerLink]="child.route" routerLinkActive="active">{{ child.name }}</a>
-            </li>
-          </ul>
-        </li>
-      </ul>
+        </div>
+      }
+
+      <div class="menu-scroll">
+        @for (section of visibleSections; track section.title) {
+          <div class="menu-section">
+            <div class="menu-header">{{ section.title }}</div>
+            <ul class="menu-list">
+              @for (item of section.items; track item.route) {
+                <li>
+                  <a
+                    [routerLink]="item.route"
+                    routerLinkActive="active"
+                    (click)="navigate.emit()"
+                  >
+                    <mat-icon>{{ item.icon }}</mat-icon>
+                    <span class="menu-label">{{ item.label }}</span>
+                  </a>
+                </li>
+              }
+            </ul>
+          </div>
+        }
+      </div>
     </nav>
   `,
   styles: [`
-    /* --- Genel Sayfa Stilleri --- */
     :host {
       display: block;
       height: 100%;
     }
 
-    /* --- Sidebar Ana Konteyner --- */
     .sidebar {
-      position: relative;
-      height: 100vh;
-      width: 280px;
-      background-color: #ffffff;
-      border-right: 1px solid #e0e0e0;
+      height: 100%;
+      width: 100%;
+      background-color: var(--hbys-navy-900);
+      color: #e2e8f0;
       display: flex;
       flex-direction: column;
-      box-shadow: 2px 0 15px rgba(0,0,0,0.05);
-      font-family: 'Roboto', sans-serif;
+      overflow-x: hidden;
     }
 
-    /* --- Üst Kullanıcı Paneli --- */
-    .user-panel {
+    .brand-header {
+      height: 50px;
+      padding: 0 14px;
       display: flex;
       align-items: center;
-      padding: 20px;
-      background-color: #007bff;
-      color: white;
+      gap: 10px;
+      background-color: var(--hbys-navy-950);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
       flex-shrink: 0;
     }
 
-    .user-panel .user-icon mat-icon {
-      font-size: 40px;
-      margin-right: 15px;
-      width: 40px;
-      height: 40px;
+    .brand-badge {
+      width: 28px;
+      height: 28px;
+      border-radius: 7px;
+      background-color: var(--hbys-teal-600);
+      color: #ffffff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
     }
 
-    .user-panel .user-info .user-name {
+    .brand-badge mat-icon {
+      font-size: 17px;
+      width: 17px;
+      height: 17px;
+    }
+
+    .brand-text {
+      display: flex;
+      flex-direction: column;
+      line-height: 1.1;
+    }
+
+    .brand-name {
+      font-size: 13.5px;
       font-weight: 700;
+      letter-spacing: 0.04em;
+      color: #ffffff;
+    }
+
+    .brand-sub {
+      font-size: 10px;
+      color: #94a3b8;
+    }
+
+    .user-panel {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 12px 14px;
+      background-color: rgba(9, 23, 45, 0.45);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      color: #ffffff;
+      flex-shrink: 0;
+    }
+
+    .user-icon mat-icon {
+      font-size: 30px;
+      width: 30px;
+      height: 30px;
+      display: block;
+      color: var(--hbys-teal-500);
+    }
+
+    .user-info {
+      min-width: 0;
+    }
+
+    .user-name {
+      font-weight: 600;
+      font-size: 13.5px;
+      display: block;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .user-role {
+      font-size: 11.5px;
+      color: var(--hbys-teal-500);
+      font-weight: 500;
       display: block;
     }
 
-    .user-panel .user-info .user-role {
-      font-size: 0.8em;
-      opacity: 0.8;
+    .menu-scroll {
+      flex: 1;
+      overflow-y: auto;
+      overflow-x: hidden;
+      padding: 10px 0 16px;
     }
 
-    /* --- Menü Listesi --- */
+    .menu-section + .menu-section {
+      margin-top: 8px;
+    }
+
+    .menu-header {
+      padding: 10px 18px 6px;
+      font-size: 10.5px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      color: #94a3b8;
+      text-transform: uppercase;
+    }
+
     .menu-list {
       list-style: none;
       padding: 0;
       margin: 0;
-      overflow-y: auto;
-      flex-grow: 1;
-    }
-
-    .menu-list .menu-header {
-      padding: 15px 20px 10px;
-      font-size: 0.75em;
-      font-weight: 700;
-      color: #888;
-      background-color: #f8f9fa;
-      border-top: 1px solid #e0e0e0;
-      border-bottom: 1px solid #e0e0e0;
-      text-transform: uppercase;
-    }
-    
-    .menu-list li:first-child.menu-header {
-      border-top: none;
     }
 
     .menu-list li a {
       display: flex;
       align-items: center;
-      padding: 15px 20px;
-      color: #333;
+      gap: 11px;
+      padding: 9px 16px;
+      margin: 2px 10px;
+      border-radius: 8px;
+      border-left: 3px solid transparent;
+      color: #cbd5e1;
       text-decoration: none;
-      transition: background-color 0.3s, color 0.3s;
-      cursor: pointer;
-    }
-
-    .menu-list li a:hover {
-      background-color: #e9ecef;
-    }
-
-    .menu-list li div {
-      transition: background-color 0.3s, color 0.3s;
-    }
-
-    .menu-list li div:hover {
-      background-color: #e9ecef;
+      font-size: 13.5px;
+      font-weight: 500;
+      transition: background-color 0.18s, color 0.18s, border-color 0.18s;
+      white-space: nowrap;
     }
 
     .menu-list li a mat-icon {
-      font-size: 18px;
-      width: 25px;
-      margin-right: 15px;
-      color: #555;
+      font-size: 19px;
+      width: 19px;
+      height: 19px;
+      flex-shrink: 0;
+      color: #94a3b8;
     }
 
-    /* --- Açılır Menü (Dropdown) Stilleri --- */
-    .menu-item .arrow {
-      margin-left: auto;
-      font-size: 16px;
-      transition: transform 0.3s ease;
-    }
-
-    /* Menü aktif (açık) olduğunda oku 180 derece döndür */
-    .menu-item.active .arrow {
-      transform: rotate(180deg);
-    }
-
-    .submenu {
-      list-style: none;
-      padding-left: 0;
-      max-height: 0;
+    .menu-label {
       overflow: hidden;
-      transition: max-height 0.4s ease-in-out;
-      background-color: #f8f9fa;
-      margin: 0;
+      text-overflow: ellipsis;
     }
 
-    /* Menü aktif (açık) olduğunda alt menüyü göster */
-    .menu-item.active .submenu {
-      max-height: none;
-      display: block;
+    .menu-list li a:hover {
+      background-color: rgba(255, 255, 255, 0.06);
+      color: #ffffff;
     }
 
-    .submenu li {
-      padding: 10px 20px;
-      border-bottom: 1px solid #e0e0e0;
+    .menu-list li a:hover mat-icon {
+      color: var(--hbys-teal-500);
     }
 
-    .submenu li a {
-      padding-left: 60px;
-      font-size: 0.9em;
-      color: #444;
-      text-decoration: none;
-      display: block;
-    }
-
-    .submenu li a:hover {
-      color: #007bff;
-    }
-
-    .submenu li a.active {
-      color: #007bff;
-      background-color: #e3f2fd;
-      font-weight: 500;
-    }
-
-    /* Dashboard ve diğer tek seviye menüler için */
     .menu-list li a.active {
-      color: #007bff;
-      background-color: #e3f2fd;
-      font-weight: 500;
+      background-color: var(--hbys-navy-800);
+      border-left-color: var(--hbys-teal-500);
+      color: #ffffff;
+      font-weight: 600;
+    }
+
+    .menu-list li a.active mat-icon {
+      color: var(--hbys-teal-500);
     }
   `]
 })
 export class SidebarComponent {
-  // @Input() currentUser: User | null = null;
-  currentUser = {
-    name: 'Admin User',
-    role: 'admin'
-  };
-  
-  expandedItems: { [key: string]: boolean } = {};
+  @Input() currentUser: User | null = null;
+  @Output() navigate = new EventEmitter<void>();
 
-  menuItems = {
-    klinik: [
-      {
-        name: 'Hasta İşlemleri',
-        icon: 'people',
-        faIcon: 'fa-users',
-        key: 'hasta-islemleri',
-        children: [
-          { name: 'Hasta Arama', icon: 'search', route: '/hasta-arama' },
-          { name: 'Hasta Kayıt', icon: 'person_add', route: '/hasta-kayit' },
-          { name: 'Hasta Listeleme', icon: 'list', route: '/hasta-listeleme' },
-          { name: 'Hasta Kabul', icon: 'how_to_reg', route: '/hasta-kabul' },
-          { name: 'Taburcu İşlemleri', icon: 'exit_to_app', route: '/taburcu' }
-        ]
-      },
-      {
-        name: 'Poliklinik',
-        icon: 'medical_services',
-        faIcon: 'fa-stethoscope',
-        key: 'poliklinik',
-        children: [
-          { name: 'Randevu Sistemi', icon: 'calendar_today', route: '/poliklinik' },
-          { name: 'Doktor Programı', icon: 'schedule', route: '/doktor-programi' },
-          { name: 'Muayene Ekranı', icon: 'healing', route: '/muayene' },
-          { name: 'Reçete Yazma', icon: 'receipt_long', route: '/recete' }
-        ]
-      },
-      {
-        name: 'Laboratuvar',
-        icon: 'science',
-        faIcon: 'fa-flask-vial',
-        key: 'laboratuvar',
-        children: [
-          { name: 'Laborant Ekranı', icon: 'biotech', route: '/laborant-ekrani' },
-          { name: 'Test Sonuçları', icon: 'assignment', route: '/test-sonuclari' },
-          { name: 'Test Talep', icon: 'add_task', route: '/test-talep' },
-          { name: 'Numune Takip', icon: 'track_changes', route: '/numune-takip' }
-        ]
-      },
-      {
-        name: 'Radyoloji',
-        icon: 'camera_alt',
-        faIcon: 'fa-x-ray',
-        key: 'radyoloji',
-        children: [
-          { name: 'Çekim İsteği', icon: 'add_a_photo', route: '/radyoloji-istek' },
-          { name: 'Görüntü Sonuçları', icon: 'image', route: '/radyoloji-sonuc' },
-          { name: 'PACS Sistemi', icon: 'computer', route: '/pacs' },
-          { name: 'Rapor Yazma', icon: 'description', route: '/rapor-yazma' }
-        ]
-      }
-    ],
-    idari: [
-      {
-        name: 'Mali İşler',
-        icon: 'account_balance',
-        faIcon: 'fa-building-columns',
-        key: 'mali-isler',
-        children: [
-          { name: 'Mali Raporlar', icon: 'receipt', route: '/muhasebe' },
-          { name: 'Fatura Kesim', icon: 'receipt_long', route: '/fatura-kesim' },
-          { name: 'Tahsilat', icon: 'payment', route: '/tahsilat' },
-          { name: 'Gider Takip', icon: 'money_off', route: '/gider-takip' },
-          { name: 'Bütçe Planlama', icon: 'account_balance_wallet', route: '/butce' }
-        ]
-      },
-      {
-        name: 'İnsan Kaynakları',
-        icon: 'people',
-        faIcon: 'fa-user-tie',
-        key: 'insan-kaynaklari',
-        children: [
-          { name: 'Personel Yönetimi', icon: 'person_add', route: '/insan-kaynaklari' },
-          { name: 'Personel Dosyası', icon: 'folder_shared', route: '/personel-dosya' },
-          { name: 'İzin Takip', icon: 'event_available', route: '/izin-takip' },
-          { name: 'Vardiya Planlama', icon: 'schedule', route: '/vardiya-planlama' },
-          { name: 'Performans Değerlendirme', icon: 'trending_up', route: '/performans' }
-        ]
-      },
-      {
-        name: 'Stok Yönetimi',
-        icon: 'inventory',
-        faIcon: 'fa-boxes-stacked',
-        key: 'stok-yonetimi',
-        children: [
-          { name: 'Envanter', icon: 'storage', route: '/stok-yonetimi' },
-          { name: 'Malzeme Girişi', icon: 'add_box', route: '/malzeme-girisi' },
-          { name: 'Malzeme Çıkışı', icon: 'remove_shopping_cart', route: '/malzeme-cikisi' },
-          { name: 'Tedarikçi Yönetimi', icon: 'business', route: '/tedarikci' },
-          { name: 'Sipariş Takip', icon: 'local_shipping', route: '/siparis-takip' }
-        ]
-      },
-      {
-        name: 'Raporlama',
-        icon: 'assessment',
-        faIcon: 'fa-chart-pie',
-        key: 'raporlama',
-        children: [
-          { name: 'Mali Raporlar', icon: 'trending_up', route: '/mali-raporlar' },
-          { name: 'Hasta İstatistikleri', icon: 'bar_chart', route: '/hasta-istatistik' },
-          { name: 'Performans Analizi', icon: 'insights', route: '/performans-analizi' }
-        ]
-      }
-    ]
-  };
+  public readonly authService = inject(AuthService);
 
-  toggleMenu(key: string) {
-    console.log('CLICKED! Key:', key);
-    this.expandedItems[key] = !this.expandedItems[key];
-    console.log('Toggle menu:', key, 'New state:', this.expandedItems[key]);
-    console.log('All expanded items:', this.expandedItems);
-  }
+  get visibleSections(): NavSection[] {
+    if (!this.currentUser) return [];
 
-  isExpanded(key: string): boolean {
-    return !!this.expandedItems[key];
-  }
-
-  getExpandIcon(key: string): string {
-    return this.isExpanded(key) ? 'expand_less' : 'expand_more';
-  }
-
-  getRoleDisplayName(role: string | undefined): string {
-    const roleMap: { [key: string]: string } = {
-      'doktor': 'Doktor',
-      'laborant': 'Laborant', 
-      'mali_personel': 'Mali Personel',
-      'admin': 'Sistem Yöneticisi'
-    };
-    return role ? roleMap[role] || role : '';
+    return SIDEBAR_SECTIONS.map((section) => ({
+      title: section.title,
+      items: section.items.filter((item) => this.authService.canAccessRoute(item.route, this.currentUser)),
+    })).filter((section) => section.items.length > 0);
   }
 }

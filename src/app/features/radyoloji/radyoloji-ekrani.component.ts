@@ -1,6 +1,7 @@
-import { Component, OnInit } from '@angular/core';
+import { ChangeDetectorRef, Component, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { ReactiveFormsModule, FormBuilder, FormGroup, Validators } from '@angular/forms';
+import { forkJoin } from 'rxjs';
 import { MatTabsModule } from '@angular/material/tabs';
 import { MatCardModule } from '@angular/material/card';
 import { MatFormFieldModule } from '@angular/material/form-field';
@@ -97,7 +98,8 @@ export class RadyolojiEkraniComponent implements OnInit {
   constructor(
     private fb: FormBuilder,
     private radyolojiService: RadyolojiService,
-    private dialog: MatDialog
+    private dialog: MatDialog,
+    private cdr: ChangeDetectorRef
   ) {
     this.createForms();
   }
@@ -136,26 +138,19 @@ export class RadyolojiEkraniComponent implements OnInit {
   loadInitialData() {
     this.yukleniyor = true;
 
-    // İstekleri yükle
-    this.radyolojiService.getRadyolojiIstekleri().subscribe(istekler => {
+    forkJoin({
+      istekler: this.radyolojiService.getRadyolojiIstekleri(),
+      personel: this.radyolojiService.getPersonel(),
+      cihazlar: this.radyolojiService.getCihazlar(),
+      istatistikler: this.radyolojiService.getIstatistikler(),
+    }).subscribe(({ istekler, personel, cihazlar, istatistikler }) => {
       this.radyolojiIstekleri = istekler;
       this.filtreliIstekler = istekler;
-    });
-
-    // Personeli yükle
-    this.radyolojiService.getPersonel().subscribe(personel => {
       this.personel = personel;
-    });
-
-    // Cihazları yükle
-    this.radyolojiService.getCihazlar().subscribe(cihazlar => {
       this.cihazlar = cihazlar;
-    });
-
-    // İstatistikleri yükle
-    this.radyolojiService.getIstatistikler().subscribe(istatistikler => {
       this.istatistikler = istatistikler;
       this.yukleniyor = false;
+      this.cdr.markForCheck();
     });
   }
 
@@ -166,17 +161,18 @@ export class RadyolojiEkraniComponent implements OnInit {
     this.radyolojiService.istekAra(formValue).subscribe(sonuclar => {
       this.filtreliIstekler = sonuclar;
       this.yukleniyor = false;
+      this.cdr.markForCheck();
     });
   }
 
   aramaTemizle() {
     this.istekAramaForm.reset();
     this.filtreliIstekler = [...this.radyolojiIstekleri];
+    this.cdr.markForCheck();
   }
 
   yeniIstekKaydet() {
     if (this.yeniIstekForm.invalid) {
-      console.log('Form geçersiz');
       return;
     }
 
@@ -189,22 +185,22 @@ export class RadyolojiEkraniComponent implements OnInit {
       this.yeniIstekForm.reset();
       this.yeniIstekForm.patchValue({ oncelik: RadyolojiOncelik.NORMAL, maliyet: 0 });
       this.yukleniyor = false;
-      console.log('Radyoloji isteği başarıyla oluşturuldu');
+      this.cdr.markForCheck();
     });
   }
 
   istekDurumGuncelle(istekId: string, yeniDurum: RadyolojiDurum) {
     this.yukleniyor = true;
-    
+
     this.radyolojiService.istekDurumGuncelle(istekId, yeniDurum).subscribe(basarili => {
       if (basarili) {
         const istek = this.radyolojiIstekleri.find(i => i.id === istekId);
         if (istek) {
           istek.durum = yeniDurum;
         }
-        console.log('Durum güncellendi');
       }
       this.yukleniyor = false;
+      this.cdr.markForCheck();
     });
   }
 

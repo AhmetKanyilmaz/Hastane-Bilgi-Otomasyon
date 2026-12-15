@@ -1,6 +1,8 @@
-import { Injectable } from '@angular/core';
+import { Injectable, inject } from '@angular/core';
 import { Observable, of } from 'rxjs';
 import { delay, map } from 'rxjs/operators';
+import { AuthService } from './auth.service';
+import { FaturalandirmaService } from '../features/faturalama/faturalama.service';
 import { 
   RadyolojiIstek, 
   RadyolojiTetkikTuru, 
@@ -197,6 +199,9 @@ export class RadyolojiService {
     }
   ];
 
+  private readonly authService = inject(AuthService);
+  private readonly faturalandirmaService = inject(FaturalandirmaService);
+
   constructor() { }
 
   // Radyoloji istekleri
@@ -236,10 +241,145 @@ export class RadyolojiService {
     return of(yeniIstek).pipe(delay(500));
   }
 
+  enqueueFromPoliklinik(istem: {
+    hastaId: string;
+    hastaAdi: string;
+    hastaTcKimlik?: string;
+    muayeneId?: string;
+    testAdi: string;
+    acilDurum: boolean;
+    doktorId: string;
+    doktorAdi: string;
+    poliklinikAdi?: string;
+    doktorNotu?: string;
+  }): RadyolojiIstek {
+    const duplicate = this.radyolojiIstekleri.find(
+      (i) =>
+        i.hastaId === istem.hastaId &&
+        i.tetkikAdi === istem.testAdi &&
+        ((i as any).muayeneId || '') === (istem.muayeneId || '') &&
+        i.durum !== RadyolojiDurum.RAPOR_TAMAMLANDI &&
+        i.durum !== RadyolojiDurum.TESLIM_EDILDI &&
+        i.durum !== RadyolojiDurum.IPTAL
+    );
+    if (duplicate) {
+      return duplicate;
+    }
+
+    const tetkikTuru = this.mapTetkikTuru(istem.testAdi);
+    const yeniIstek: RadyolojiIstek & { muayeneId?: string } = {
+      id: `RAD${(this.radyolojiIstekleri.length + 1).toString().padStart(3, '0')}`,
+      hastaId: istem.hastaId,
+      muayeneId: istem.muayeneId,
+      hastaAdi: istem.hastaAdi,
+      hastaTcKimlik: istem.hastaTcKimlik || '00000000000',
+      doktorId: istem.doktorId,
+      doktorAdi: istem.doktorAdi,
+      poliklinikAdi: istem.poliklinikAdi || 'Poliklinik',
+      istekTarihi: new Date(),
+      istekSaati: new Date().toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' }),
+      tetkikTuru,
+      tetkikAdi: istem.testAdi,
+      klinikBilgi: istem.doktorNotu || 'Poliklinik istemi',
+      onTani: 'Klinik değerlendirme',
+      aciklama: istem.doktorNotu,
+      oncelik: istem.acilDurum ? RadyolojiOncelik.ACIL : RadyolojiOncelik.NORMAL,
+      durum: RadyolojiDurum.ISTEK_VERILDI,
+      maliyet: 350,
+      odemeDurum: 'Bekliyor',
+    };
+
+    this.radyolojiIstekleri.unshift(yeniIstek);
+    return yeniIstek;
+  }
+
+  getApprovedByHasta(hastaId: string): RadyolojiIstek[] {
+    return this.radyolojiIstekleri.filter(
+      (i) =>
+        i.hastaId === hastaId &&
+        (i.durum === RadyolojiDurum.CEKIM_TAMAMLANDI ||
+          i.durum === RadyolojiDurum.RAPOR_TAMAMLANDI ||
+          i.durum === RadyolojiDurum.TESLIM_EDILDI)
+    );
+  }
+
+  private mapTetkikTuru(testAdi: string): RadyolojiTetkikTuru {
+    const lower = testAdi.toLowerCase();
+    if (lower.includes('tomografi') || lower.includes('bt')) return RadyolojiTetkikTuru.BT;
+    if (lower.includes('mri') || lower.includes('mr')) return RadyolojiTetkikTuru.MR;
+    if (lower.includes('usg') || lower.includes('ultrason')) return RadyolojiTetkikTuru.ULTRASON;
+    return RadyolojiTetkikTuru.DIREKT_GRAFI;
+  }
+
+  saveRapor(id: string, raporBilgi: { bulgular: string; sonuc: string; oneriler?: string }): Observable<boolean> {
+    if (this.authService.getCurrentUser() && !this.authService.hasPermission('radyoloji:process')) {
+      return of(false);
+    }
+    const istek = this.radyolojiIstekleri.find((i) => i.id === id);
+    if (!istek) return of(false);
+
+    const activeUser = this.authService.getCurrentUser();
+    istek.durum = RadyolojiDurum.RAPOR_YAZILIYOR;
+    istek.rapor = {
+      id: `RPR-${Date.now()}`,
+      istekId: istek.id,
+      raporlayanDoktorId: activeUser?.id || '6',
+      raporlayanDoktor: activeUser?.name || 'Radyoloji Uzmanı',
+      raporTarihi: new Date(),
+      bulgu: raporBilgi.bulgular,
+      sonuc: raporBilgi.sonuc,
+      oneri: raporBilgi.oneriler,
+      kritikBulgu: false,
+      acilDurum: istek.oncelik !== RadyolojiOncelik.NORMAL,
+      onayDurum: 'Taslak',
+      teknikBilgi: { cihazBilgi: 'Genel', parametreler: 'Standart', kontrastMadde: false },
+    };
+    return of(true);
+  }
+
+  onaylaRapor(id: string): Observable<boolean> {
+    if (this.authService.getCurrentUser() && !this.authService.hasPermission('radyoloji:approve')) {
+      return of(false);
+    }
+    const istek = this.radyolojiIstekleri.find((i) => i.id === id);
+    if (!istek) return of(false);
+
+    if (istek.rapor) {
+      istek.rapor.onayDurum = 'Onaylandı';
+      istek.rapor.onayTarihi = new Date();
+    }
+    return this.istekDurumGuncelle(id, RadyolojiDurum.RAPOR_TAMAMLANDI);
+  }
+
   istekDurumGuncelle(id: string, durum: RadyolojiDurum): Observable<boolean> {
+    const requiresApproval =
+      durum === RadyolojiDurum.RAPOR_TAMAMLANDI || durum === RadyolojiDurum.TESLIM_EDILDI;
+    if (
+      this.authService.getCurrentUser() &&
+      ((requiresApproval && !this.authService.hasPermission('radyoloji:approve')) ||
+        (!requiresApproval && !this.authService.hasPermission('radyoloji:process')))
+    ) {
+      return of(false);
+    }
+
     const istek = this.radyolojiIstekleri.find(i => i.id === id);
     if (istek) {
       istek.durum = durum;
+      if (
+        durum === RadyolojiDurum.CEKIM_TAMAMLANDI ||
+        durum === RadyolojiDurum.RAPOR_TAMAMLANDI ||
+        durum === RadyolojiDurum.TESLIM_EDILDI
+      ) {
+        this.faturalandirmaService.addBillableAction({
+          referenceId: `rad:${istek.id}`,
+          hastaId: istek.hastaId,
+          hastaAdi: istek.hastaAdi,
+          hastaTcKimlik: istek.hastaTcKimlik,
+          hizmetAdi: istek.tetkikAdi,
+          kategori: 'Test',
+          tutar: istek.maliyet || 350,
+        });
+      }
       return of(true).pipe(delay(300));
     }
     return of(false).pipe(delay(300));

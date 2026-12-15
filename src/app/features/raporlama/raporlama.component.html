@@ -1,0 +1,439 @@
+<div class="rapor-page">
+  <div class="rapor-header">
+    <div class="header-title">
+      <mat-icon>assessment</mat-icon>
+      <div>
+        <h2>Kurumsal Raporlama ve Analitik</h2>
+        <p>Aktif servis verilerinden dinamik hesaplanan rol tabanlı raporlar</p>
+      </div>
+    </div>
+
+    <div class="filter-bar">
+      <mat-form-field appearance="outline" class="filter-field" subscriptSizing="dynamic">
+        <mat-label>Başlangıç</mat-label>
+        <input matInput type="date" [(ngModel)]="startDateStr" (ngModelChange)="loadReports()" />
+      </mat-form-field>
+
+      <mat-form-field appearance="outline" class="filter-field" subscriptSizing="dynamic">
+        <mat-label>Bitiş</mat-label>
+        <input matInput type="date" [(ngModel)]="endDateStr" (ngModelChange)="loadReports()" />
+      </mat-form-field>
+
+      <mat-form-field appearance="outline" class="filter-field" subscriptSizing="dynamic">
+        <mat-label>Departman</mat-label>
+        <mat-select [(ngModel)]="selectedDepartman" (ngModelChange)="loadReports()">
+          <mat-option value="Tümü">Tümü</mat-option>
+          @for (dept of snapshot()?.availableDepartments ?? []; track dept) {
+            <mat-option [value]="dept">{{ dept }}</mat-option>
+          }
+        </mat-select>
+      </mat-form-field>
+
+      <button mat-stroked-button type="button" (click)="resetFilters()">
+        <mat-icon>refresh</mat-icon>
+        Sıfırla
+      </button>
+    </div>
+  </div>
+
+  @if (snapshot(); as snap) {
+    @if (snap.authorizedDomains.length === 0) {
+      <div class="panel-card empty-state">
+        Görüntüleme yetkiniz bulunan bir rapor alanı yok. Yönetici ile iletişime geçin.
+      </div>
+    } @else {
+      <div class="kpi-grid">
+        @if (snap.hastaRandevu; as hr) {
+          <div class="kpi-card">
+            <span class="kpi-label">Kayıtlı Hasta</span>
+            <span class="kpi-value">{{ hr.toplamHasta }}</span>
+            <span class="kpi-sub">Aktif: {{ hr.aktifHasta }}</span>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-label">Toplam Randevu</span>
+            <span class="kpi-value">{{ hr.toplamRandevu }}</span>
+            <span class="kpi-sub">Tamamlanan: {{ hr.tamamlananRandevu }}</span>
+          </div>
+        }
+        @if (snap.labRadyoloji; as lr) {
+          <div class="kpi-card">
+            <span class="kpi-label">Lab / Radyoloji</span>
+            <span class="kpi-value">{{ lr.toplamLab + lr.toplamRadyoloji }}</span>
+            <span class="kpi-sub">Onaylı: {{ lr.onayliLab + lr.onayliRadyoloji }}</span>
+          </div>
+        }
+        @if (snap.mali; as m) {
+          <div class="kpi-card">
+            <span class="kpi-label">Toplam Fatura</span>
+            <span class="kpi-value">{{ m.toplamFaturaTutari | currency:'TRY':'symbol':'1.2-2':'tr-TR' }}</span>
+            <span class="kpi-sub">Tahsil: {{ m.tahsilEdilenTutar | currency:'TRY':'symbol':'1.2-2':'tr-TR' }}</span>
+          </div>
+        }
+        @if (snap.ik; as ik) {
+          <div class="kpi-card">
+            <span class="kpi-label">Personel & Vardiya</span>
+            <span class="kpi-value">{{ ik.toplamPersonel }}</span>
+            <span class="kpi-sub">Aktif: {{ ik.aktifPersonel }} | Vardiya: {{ ik.toplamVardiya }}</span>
+          </div>
+        }
+        @if (snap.stok; as st) {
+          <div class="kpi-card">
+            <span class="kpi-label">Stok Kalemi</span>
+            <span class="kpi-value">{{ st.toplamKalem }}</span>
+            <span class="kpi-sub kpi-warn">Kritik: {{ st.kritikKalem }}</span>
+          </div>
+        }
+      </div>
+
+      <mat-tab-group animationDuration="150ms">
+        @if (snap.hastaRandevu; as hr) {
+          <mat-tab label="Hasta & Randevu">
+            <div class="tab-body">
+              <div class="panel-card">
+                <div class="panel-toolbar">
+                  <h3>Tarih Bazlı Randevu Trendi</h3>
+                </div>
+                <app-rapor-chart [option]="hastaTrendChart()" />
+              </div>
+
+              <div class="panel-card">
+                <div class="panel-toolbar">
+                  <h3>Randevu Listesi ({{ filteredRandevular().length }})</h3>
+                  <div class="toolbar-actions">
+                    <mat-form-field appearance="outline" class="search-field" subscriptSizing="dynamic">
+                      <mat-label>Ara (Hasta / Doktor)</mat-label>
+                      <input matInput [(ngModel)]="tableSearch" />
+                    </mat-form-field>
+                    @if (canExport('klinik')) {
+                      <button mat-flat-button color="primary" type="button" (click)="downloadCsv('hastaRandevu')">
+                        <mat-icon>download</mat-icon>
+                        CSV Dışa Aktar
+                      </button>
+                    }
+                  </div>
+                </div>
+                <div class="table-scroll">
+                  <table class="rapor-table">
+                    <thead>
+                      <tr>
+                        <th>Hasta</th>
+                        <th>Poliklinik</th>
+                        <th>Doktor</th>
+                        <th>Tarih</th>
+                        <th>Tür</th>
+                        <th>Durum</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      @for (r of filteredRandevular(); track r.id) {
+                        <tr>
+                          <td>{{ r.hastaAdi }} {{ r.hastaSoyadi }}</td>
+                          <td>{{ r.poliklinikAdi }}</td>
+                          <td>{{ r.doktorAdi }}</td>
+                          <td>{{ r.randevuTarihi | date:'dd.MM.yyyy':'':'tr-TR' }}</td>
+                          <td>{{ r.randevuTuru }}</td>
+                          <td><span class="badge" [class.badge-ok]="r.durum === 'Tamamlandı'">{{ r.durum }}</span></td>
+                        </tr>
+                      }
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </mat-tab>
+        }
+
+        @if (snap.poliklinik; as pol) {
+          <mat-tab label="Poliklinik Performansı">
+            <div class="tab-body">
+              <div class="panel-card">
+                <div class="panel-toolbar">
+                  <h3>Poliklinik Bazlı Randevu ve Tamamlanma</h3>
+                </div>
+                <app-rapor-chart [option]="poliklinikChart()" />
+              </div>
+
+              <div class="panel-card">
+                <div class="panel-toolbar">
+                  <h3>Poliklinik Performans Tablosu</h3>
+                  @if (canExport('klinik')) {
+                    <button mat-flat-button color="primary" type="button" (click)="downloadCsv('poliklinik')">
+                      <mat-icon>download</mat-icon>
+                      CSV Dışa Aktar
+                    </button>
+                  }
+                </div>
+                <div class="table-scroll">
+                  <table class="rapor-table">
+                    <thead>
+                      <tr>
+                        <th>Poliklinik</th>
+                        <th>Toplam</th>
+                        <th>Tamamlanan</th>
+                        <th>Bekleyen</th>
+                        <th>İptal</th>
+                        <th>Tamamlanma</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      @for (p of pol.rows; track p.poliklinik) {
+                        <tr>
+                          <td>{{ p.poliklinik }}</td>
+                          <td>{{ p.toplamRandevu }}</td>
+                          <td>{{ p.tamamlanan }}</td>
+                          <td>{{ p.bekleyen }}</td>
+                          <td>{{ p.iptal }}</td>
+                          <td><span class="badge badge-ok">%{{ p.tamamlanmaOrani }}</span></td>
+                        </tr>
+                      }
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </mat-tab>
+        }
+
+        @if (snap.labRadyoloji; as lr) {
+          <mat-tab label="Lab & Radyoloji">
+            <div class="tab-body">
+              <div class="panel-card">
+                <div class="panel-toolbar">
+                  <h3>Tetkik Durum Dağılımı</h3>
+                </div>
+                <app-rapor-chart [option]="labRadChart()" />
+              </div>
+
+              <div class="panel-card">
+                <div class="panel-toolbar">
+                  <h3>Laboratuvar ve Radyoloji İşlemleri ({{ filteredTetkikler().length }})</h3>
+                  <div class="toolbar-actions">
+                    <mat-form-field appearance="outline" class="search-field" subscriptSizing="dynamic">
+                      <mat-label>Tetkik / Departman Ara</mat-label>
+                      <input matInput [(ngModel)]="tableSearch" />
+                    </mat-form-field>
+                    @if (canExport('klinik')) {
+                      <button mat-flat-button color="primary" type="button" (click)="downloadCsv('labRadyoloji')">
+                        <mat-icon>download</mat-icon>
+                        CSV Dışa Aktar
+                      </button>
+                    }
+                  </div>
+                </div>
+                <div class="table-scroll">
+                  <table class="rapor-table">
+                    <thead>
+                      <tr>
+                        <th>Birim</th>
+                        <th>Tetkik</th>
+                        <th>Departman</th>
+                        <th>Tarih</th>
+                        <th>Durum</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      @for (t of filteredTetkikler(); track $index) {
+                        <tr>
+                          <td>{{ t.tip }}</td>
+                          <td>{{ t.kodVeyaAd }}</td>
+                          <td>{{ t.departman }}</td>
+                          <td>{{ t.tarih | date:'dd.MM.yyyy':'':'tr-TR' }}</td>
+                          <td>
+                            <span class="badge" [class.badge-ok]="t.onayli" [class.badge-warn]="!t.onayli">
+                              {{ t.durum }}
+                            </span>
+                          </td>
+                        </tr>
+                      }
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </mat-tab>
+        }
+
+        @if (snap.mali; as m) {
+          <mat-tab label="Gelir & Fatura">
+            <div class="tab-body">
+              <div class="panel-card">
+                <div class="panel-toolbar">
+                  <h3>Fatura ve Tahsilat Trendi</h3>
+                </div>
+                <app-rapor-chart [option]="maliChart()" />
+              </div>
+
+              <div class="panel-card">
+                <div class="panel-toolbar">
+                  <h3>Fatura & Tahsilat Listesi ({{ filteredFaturalar().length }})</h3>
+                  <div class="toolbar-actions">
+                    <mat-form-field appearance="outline" class="search-field" subscriptSizing="dynamic">
+                      <mat-label>Fatura / Hasta Ara</mat-label>
+                      <input matInput [(ngModel)]="tableSearch" />
+                    </mat-form-field>
+                    @if (canExport('mali')) {
+                      <button mat-flat-button color="primary" type="button" (click)="downloadCsv('mali')">
+                        <mat-icon>download</mat-icon>
+                        CSV Dışa Aktar
+                      </button>
+                    }
+                  </div>
+                </div>
+                <div class="table-scroll">
+                  <table class="rapor-table">
+                    <thead>
+                      <tr>
+                        <th>Fatura No</th>
+                        <th>Hasta</th>
+                        <th>Tarih</th>
+                        <th>Toplam</th>
+                        <th>Ödenen</th>
+                        <th>Kalan</th>
+                        <th>Durum</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      @for (f of filteredFaturalar(); track f.id) {
+                        <tr>
+                          <td>{{ f.faturaNo }}</td>
+                          <td>{{ f.hasta.ad }} {{ f.hasta.soyad }}</td>
+                          <td>{{ f.tarih | date:'dd.MM.yyyy':'':'tr-TR' }}</td>
+                          <td>{{ f.toplamTutar | currency:'TRY':'symbol':'1.2-2':'tr-TR' }}</td>
+                          <td>{{ f.odenentTutar | currency:'TRY':'symbol':'1.2-2':'tr-TR' }}</td>
+                          <td>{{ f.kalanTutar | currency:'TRY':'symbol':'1.2-2':'tr-TR' }}</td>
+                          <td>
+                            <span class="badge" [class.badge-ok]="f.durum === 'Ödendi'" [class.badge-warn]="f.durum !== 'Ödendi'">
+                              {{ f.durum }}
+                            </span>
+                          </td>
+                        </tr>
+                      }
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </mat-tab>
+        }
+
+        @if (snap.ik; as ik) {
+          <mat-tab label="Personel & Vardiya">
+            <div class="tab-body">
+              <div class="panel-card">
+                <div class="panel-toolbar">
+                  <h3>Departman Bazlı Personel Dağılımı</h3>
+                </div>
+                <app-rapor-chart [option]="ikChart()" />
+              </div>
+
+              <div class="panel-card">
+                <div class="panel-toolbar">
+                  <h3>Personel Listesi ({{ filteredPersoneller().length }})</h3>
+                  <div class="toolbar-actions">
+                    <mat-form-field appearance="outline" class="search-field" subscriptSizing="dynamic">
+                      <mat-label>Personel / Departman Ara</mat-label>
+                      <input matInput [(ngModel)]="tableSearch" />
+                    </mat-form-field>
+                    @if (canExport('ik')) {
+                      <button mat-flat-button color="primary" type="button" (click)="downloadCsv('ik')">
+                        <mat-icon>download</mat-icon>
+                        CSV Dışa Aktar
+                      </button>
+                    }
+                  </div>
+                </div>
+                <div class="table-scroll">
+                  <table class="rapor-table">
+                    <thead>
+                      <tr>
+                        <th>Sicil No</th>
+                        <th>Ad Soyad</th>
+                        <th>Departman</th>
+                        <th>Pozisyon</th>
+                        <th>İşe Başlama</th>
+                        <th>Durum</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      @for (p of filteredPersoneller(); track p.id) {
+                        <tr>
+                          <td>{{ p.sicilNo }}</td>
+                          <td>{{ p.ad }} {{ p.soyad }}</td>
+                          <td>{{ p.departman }}</td>
+                          <td>{{ p.pozisyon }}</td>
+                          <td>{{ p.iseBaslamaTarihi | date:'dd.MM.yyyy':'':'tr-TR' }}</td>
+                          <td>
+                            <span class="badge" [class.badge-ok]="p.durum === 'Aktif'" [class.badge-warn]="p.durum !== 'Aktif'">
+                              {{ p.durum }}
+                            </span>
+                          </td>
+                        </tr>
+                      }
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </mat-tab>
+        }
+
+        @if (snap.stok; as st) {
+          <mat-tab label="Stok & Kritik Stok">
+            <div class="tab-body">
+              <div class="panel-card">
+                <div class="panel-toolbar">
+                  <h3>Kategori Bazlı Stok Değeri</h3>
+                </div>
+                <app-rapor-chart [option]="stokChart()" />
+              </div>
+
+              <div class="panel-card">
+                <div class="panel-toolbar">
+                  <h3>Stok Hareketleri ({{ filteredStokHareketleri().length }}) — Kritik Kalem: {{ st.kritikKalem }}</h3>
+                  <div class="toolbar-actions">
+                    <mat-form-field appearance="outline" class="search-field" subscriptSizing="dynamic">
+                      <mat-label>Malzeme / Hareket Ara</mat-label>
+                      <input matInput [(ngModel)]="tableSearch" />
+                    </mat-form-field>
+                    @if (canExport('stok')) {
+                      <button mat-flat-button color="primary" type="button" (click)="downloadCsv('stok')">
+                        <mat-icon>download</mat-icon>
+                        CSV Dışa Aktar
+                      </button>
+                    }
+                  </div>
+                </div>
+                <div class="table-scroll">
+                  <table class="rapor-table">
+                    <thead>
+                      <tr>
+                        <th>Malzeme</th>
+                        <th>Tip</th>
+                        <th>Miktar</th>
+                        <th>Tutar</th>
+                        <th>Tarih</th>
+                        <th>Kullanıcı</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      @for (h of filteredStokHareketleri(); track h.id) {
+                        <tr>
+                          <td>{{ h.stokKalemiAdi }}</td>
+                          <td>{{ h.hareketTipi }}</td>
+                          <td>{{ h.miktar }}</td>
+                          <td>{{ h.toplamTutar | currency:'TRY':'symbol':'1.2-2':'tr-TR' }}</td>
+                          <td>{{ h.tarih | date:'dd.MM.yyyy':'':'tr-TR' }}</td>
+                          <td>{{ h.kullanici }}</td>
+                        </tr>
+                      }
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </mat-tab>
+        }
+      </mat-tab-group>
+    }
+  }
+</div>
