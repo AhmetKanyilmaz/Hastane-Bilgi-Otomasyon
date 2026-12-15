@@ -31,8 +31,12 @@ jobs:
       - name: Build Angular production bundle for GitHub Pages
         run: npx ng build --configuration production --base-href /Hastane-Bilgi-Otomasyon/
 
-      - name: Add SPA 404 fallback for direct route refresh
-        run: cp dist/hbys-comprehensive-ui/browser/index.html dist/hbys-comprehensive-ui/browser/404.html
+      - name: Add SPA index.html and 404.html fallback for GitHub Pages
+        run: |
+          if [ -f dist/hbys-comprehensive-ui/browser/index.csr.html ]; then
+            cp dist/hbys-comprehensive-ui/browser/index.csr.html dist/hbys-comprehensive-ui/browser/index.html
+          fi
+          cp dist/hbys-comprehensive-ui/browser/index.html dist/hbys-comprehensive-ui/browser/404.html
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
