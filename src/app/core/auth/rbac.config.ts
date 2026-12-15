@@ -16,6 +16,7 @@ export type Permission =
   | 'stok:manage'
   | 'ik:manage'
   | 'rapor:view'
+  | 'rapor:export'
   | 'admin:manage';
 
 export const ALL_PERMISSIONS: { key: Permission; label: string }[] = [
@@ -32,6 +33,7 @@ export const ALL_PERMISSIONS: { key: Permission; label: string }[] = [
   { key: 'stok:manage', label: 'Stok & Tedarikçi' },
   { key: 'ik:manage', label: 'İK & Personel' },
   { key: 'rapor:view', label: 'Raporlama' },
+  { key: 'rapor:export', label: 'Rapor Dışa Aktarma (CSV)' },
   { key: 'admin:manage', label: 'Sistem Yönetimi' },
 ];
 
@@ -66,13 +68,13 @@ export const ROLE_DEFAULT_ROUTES: Record<BuiltInRole, string> = {
 };
 
 export const ROLE_PERMISSIONS: Record<BuiltInRole, Permission[]> = {
-  admin: ['admin:manage', 'fatura:manage', 'stok:manage', 'ik:manage', 'rapor:view'],
-  hastane_yoneticisi: ['fatura:manage', 'stok:manage', 'ik:manage', 'rapor:view'],
-  doktor: ['hasta:read', 'hasta:write', 'randevu:manage', 'muayene:write', 'istem:create', 'rapor:view'],
+  admin: ['admin:manage', 'fatura:manage', 'stok:manage', 'ik:manage', 'rapor:view', 'rapor:export'],
+  hastane_yoneticisi: ['fatura:manage', 'stok:manage', 'ik:manage', 'rapor:view', 'rapor:export'],
+  doktor: ['hasta:read', 'hasta:write', 'randevu:manage', 'muayene:write', 'istem:create', 'rapor:view', 'rapor:export'],
   hemsire: ['hasta:read', 'randevu:manage', 'istem:create'],
   laborant: ['lab:process', 'lab:approve'],
   radyoloji_teknisyeni: ['radyoloji:process', 'radyoloji:approve'],
-  mali_personel: ['fatura:manage', 'stok:manage', 'rapor:view'],
+  mali_personel: ['fatura:manage', 'stok:manage', 'rapor:view', 'rapor:export'],
   ik_personeli: ['ik:manage'],
   depo_sorumlusu: ['stok:manage'],
   sekreter: ['hasta:read', 'hasta:write', 'randevu:manage'],
