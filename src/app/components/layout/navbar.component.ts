@@ -1,10 +1,9 @@
-import { Component, EventEmitter, Input, Output } from '@angular/core';
+import { Component, EventEmitter, Input, Output, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { MatToolbarModule } from '@angular/material/toolbar';
 import { MatIconModule } from '@angular/material/icon';
 import { MatButtonModule } from '@angular/material/button';
 import { MatMenuModule } from '@angular/material/menu';
-import { MatBadgeModule } from '@angular/material/badge';
 import { MatDividerModule } from '@angular/material/divider';
 import { User } from '../../models/user.model';
 import { AuthService } from '../../services/auth.service';
@@ -18,53 +17,54 @@ import { AuthService } from '../../services/auth.service';
     MatIconModule,
     MatButtonModule,
     MatMenuModule,
-    MatBadgeModule,
-    MatDividerModule
+    MatDividerModule,
   ],
   template: `
-    <mat-toolbar color="primary" class="navbar">
-      <button mat-icon-button (click)="menuToggle.emit()" class="menu-button">
+    <mat-toolbar class="navbar">
+      <button
+        mat-icon-button
+        type="button"
+        aria-label="Menüyü aç/kapat"
+        (click)="menuToggle.emit()"
+        class="menu-button"
+      >
         <mat-icon>menu</mat-icon>
       </button>
-      
-      <div class="hospital-info">
-        <mat-icon class="hospital-icon">local_hospital</mat-icon>
-        <span class="hospital-name">HBYS</span>
+
+      <div class="topbar-context">
+        <span class="system-title">Hastane Bilgi Yönetim Sistemi</span>
+        <span class="date-pill">{{ today | date:'dd MMMM yyyy, EEEE':'':'tr-TR' }}</span>
       </div>
-      
+
       <div class="navbar-spacer"></div>
-      
-      <div class="navbar-actions">
-        <button mat-icon-button matBadge="3" matBadgeColor="warn">
-          <mat-icon>notifications</mat-icon>
-        </button>
-        
-        <button mat-icon-button [matMenuTriggerFor]="userMenu" class="user-menu-button">
-          <mat-icon>account_circle</mat-icon>
-        </button>
-        
-        <mat-menu #userMenu="matMenu">
-          <div class="user-info">
-            <div class="user-name">{{ currentUser?.name }}</div>
-            <div class="user-role">{{ getRoleDisplayName(currentUser?.role) }}</div>
-            <div class="user-department">{{ currentUser?.department }}</div>
+
+      @if (currentUser) {
+        <div class="navbar-actions">
+          <div class="user-chip" [matMenuTriggerFor]="userMenu" role="button" tabindex="0">
+            <mat-icon>account_circle</mat-icon>
+            <div class="user-chip-text">
+              <span class="chip-name">{{ currentUser.name }}</span>
+              <span class="chip-role">{{ authService.getRoleDisplayName(currentUser.role) }}</span>
+            </div>
+            <mat-icon class="dropdown-icon">arrow_drop_down</mat-icon>
           </div>
-          <mat-divider></mat-divider>
-          <button mat-menu-item>
-            <mat-icon>person</mat-icon>
-            <span>Profil</span>
-          </button>
-          <button mat-menu-item>
-            <mat-icon>settings</mat-icon>
-            <span>Ayarlar</span>
-          </button>
-          <mat-divider></mat-divider>
-          <button mat-menu-item (click)="logout()">
-            <mat-icon>logout</mat-icon>
-            <span>Çıkış Yap</span>
-          </button>
-        </mat-menu>
-      </div>
+
+          <mat-menu #userMenu="matMenu">
+            <div class="user-info">
+              <div class="user-name">{{ currentUser.name }}</div>
+              <div class="user-role">{{ authService.getRoleDisplayName(currentUser.role) }}</div>
+              @if (currentUser.department) {
+                <div class="user-department">{{ currentUser.department }}</div>
+              }
+            </div>
+            <mat-divider></mat-divider>
+            <button mat-menu-item (click)="logout()">
+              <mat-icon>logout</mat-icon>
+              <span>Çıkış Yap</span>
+            </button>
+          </mat-menu>
+        </div>
+      }
     </mat-toolbar>
   `,
   styles: [`
@@ -72,30 +72,43 @@ import { AuthService } from '../../services/auth.service';
       position: sticky;
       top: 0;
       z-index: 100;
-      height: 64px;
+      height: 50px;
+      min-height: 50px;
       padding: 0 16px;
+      background-color: var(--hbys-surface);
+      color: var(--hbys-navy-900);
+      border-bottom: 1px solid var(--hbys-border);
     }
 
     .menu-button {
-      margin-right: 8px;
+      margin-right: 6px;
+      color: var(--hbys-navy-900);
     }
 
-    .hospital-info {
+    .topbar-context {
       display: flex;
       align-items: center;
-      gap: 8px;
-      font-weight: 500;
+      gap: 10px;
+      min-width: 0;
     }
 
-    .hospital-icon {
-      font-size: 24px;
-      width: 24px;
-      height: 24px;
-    }
-
-    .hospital-name {
-      font-size: 20px;
+    .system-title {
+      font-size: 14px;
       font-weight: 600;
+      color: var(--hbys-navy-900);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .date-pill {
+      font-size: 11.5px;
+      color: var(--hbys-text-subtle);
+      padding: 2px 8px;
+      background: var(--hbys-surface-muted);
+      border: 1px solid var(--hbys-border);
+      border-radius: 999px;
+      white-space: nowrap;
     }
 
     .navbar-spacer {
@@ -105,40 +118,96 @@ import { AuthService } from '../../services/auth.service';
     .navbar-actions {
       display: flex;
       align-items: center;
-      gap: 8px;
     }
 
-    .user-menu-button {
-      margin-left: 8px;
+    .user-chip {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      padding: 4px 8px;
+      border-radius: 8px;
+      border: 1px solid var(--hbys-border);
+      background-color: var(--hbys-surface-muted);
+      cursor: pointer;
+      transition: background-color 0.15s, border-color 0.15s;
+    }
+
+    .user-chip:hover {
+      background-color: var(--hbys-teal-50);
+      border-color: var(--hbys-teal-500);
+    }
+
+    .user-chip > mat-icon:first-child {
+      font-size: 20px;
+      width: 20px;
+      height: 20px;
+      color: var(--hbys-teal-600);
+    }
+
+    .user-chip-text {
+      display: flex;
+      flex-direction: column;
+      line-height: 1.15;
+      text-align: left;
+    }
+
+    .chip-name {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--hbys-navy-900);
+    }
+
+    .chip-role {
+      font-size: 10.5px;
+      color: var(--hbys-teal-700);
+      font-weight: 500;
+    }
+
+    .dropdown-icon {
+      font-size: 16px;
+      width: 16px;
+      height: 16px;
+      color: var(--hbys-text-subtle);
     }
 
     .user-info {
-      padding: 16px;
-      text-align: center;
-      min-width: 200px;
+      padding: 10px 14px;
+      min-width: 190px;
     }
 
     .user-name {
-      font-weight: 500;
-      font-size: 16px;
-      color: #333;
-      margin-bottom: 4px;
+      font-weight: 600;
+      font-size: 13.5px;
+      color: var(--hbys-navy-900);
     }
 
     .user-role {
-      color: #1976d2;
-      font-size: 14px;
+      color: var(--hbys-teal-700);
+      font-size: 12px;
       font-weight: 500;
-      margin-bottom: 2px;
+      margin: 2px 0;
     }
 
     .user-department {
-      color: #666;
-      font-size: 12px;
+      color: var(--hbys-text-subtle);
+      font-size: 11.5px;
     }
 
-    mat-divider {
-      margin: 8px 0;
+    @media (max-width: 768px) {
+      .date-pill {
+        display: none;
+      }
+    }
+
+    @media (max-width: 600px) {
+      .system-title {
+        font-size: 13px;
+      }
+
+      .user-chip-text,
+      .dropdown-icon {
+        display: none;
+      }
     }
   `]
 })
@@ -146,19 +215,10 @@ export class NavbarComponent {
   @Input() currentUser: User | null = null;
   @Output() menuToggle = new EventEmitter<void>();
 
-  constructor(private authService: AuthService) {}
+  public readonly authService = inject(AuthService);
+  public readonly today = new Date();
 
   logout(): void {
     this.authService.logout();
-  }
-
-  getRoleDisplayName(role: string | undefined): string {
-    const roleMap: { [key: string]: string } = {
-      'doktor': 'Doktor',
-      'laborant': 'Laborant',
-      'muhasebe': 'Muhasebe Uzmanı',
-      'admin': 'Sistem Yöneticisi'
-    };
-    return role ? roleMap[role] || role : '';
   }
 }

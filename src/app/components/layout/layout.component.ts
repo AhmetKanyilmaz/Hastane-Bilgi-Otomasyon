@@ -1,15 +1,12 @@
-import { Component, OnInit } from '@angular/core';
-import { CommonModule } from '@angular/common';
+import { Component, PLATFORM_ID, inject, signal, DestroyRef } from '@angular/core';
+import { CommonModule, isPlatformBrowser } from '@angular/common';
 import { RouterOutlet } from '@angular/router';
-import { MatToolbarModule } from '@angular/material/toolbar';
+import { BreakpointObserver } from '@angular/cdk/layout';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { MatSidenavModule } from '@angular/material/sidenav';
-import { MatIconModule } from '@angular/material/icon';
-import { MatButtonModule } from '@angular/material/button';
-import { MatListModule } from '@angular/material/list';
 import { NavbarComponent } from './navbar.component';
 import { SidebarComponent } from './sidebar.component';
 import { AuthService } from '../../services/auth.service';
-import { User } from '../../models/user.model';
 
 @Component({
   selector: 'app-layout',
@@ -17,77 +14,83 @@ import { User } from '../../models/user.model';
   imports: [
     CommonModule,
     RouterOutlet,
-    MatToolbarModule,
     MatSidenavModule,
-    MatIconModule,
-    MatButtonModule,
-    MatListModule,
     NavbarComponent,
-    SidebarComponent
+    SidebarComponent,
   ],
   template: `
-    <div class="layout-container" *ngIf="currentUser">
-      <mat-sidenav-container class="sidenav-container">
-        <mat-sidenav #drawer class="sidenav" fixedInViewport mode="side" opened>
-          <app-sidebar></app-sidebar>
-        </mat-sidenav>
-        
-        <mat-sidenav-content>
-          <app-navbar 
-            [currentUser]="currentUser" 
-            (menuToggle)="drawer.toggle()">
-          </app-navbar>
-          
-          <main class="main-content">
-            <router-outlet></router-outlet>
-          </main>
-        </mat-sidenav-content>
-      </mat-sidenav-container>
-    </div>
+    <mat-sidenav-container class="app-shell">
+      <mat-sidenav
+        #drawer
+        class="sidenav"
+        [mode]="isMobile() ? 'over' : 'side'"
+        [opened]="!isMobile()"
+      >
+        <app-sidebar
+          [currentUser]="authService.currentUser()"
+          (navigate)="isMobile() ? drawer.close() : null"
+        />
+      </mat-sidenav>
+
+      <mat-sidenav-content class="sidenav-content">
+        <app-navbar
+          [currentUser]="authService.currentUser()"
+          (menuToggle)="drawer.toggle()"
+        />
+        <main class="main-content">
+          <router-outlet />
+        </main>
+      </mat-sidenav-content>
+    </mat-sidenav-container>
   `,
   styles: [`
-    .layout-container {
+    .app-shell {
       height: 100vh;
-      display: flex;
-      flex-direction: column;
-    }
-
-    .sidenav-container {
-      flex: 1;
+      width: 100%;
     }
 
     .sidenav {
-      width: 280px;
-      background-color: #f5f5f5;
-      border-right: 1px solid #e0e0e0;
+      width: 232px;
+      border-right: none;
+      background-color: var(--hbys-navy-900);
+    }
+
+    .sidenav-content {
+      display: flex;
+      flex-direction: column;
+      background-color: var(--hbys-bg);
+      min-width: 0;
     }
 
     .main-content {
-      padding: 20px;
-      overflow-y: auto;
-      background-color: #fafafa;
-      min-height: calc(100vh - 64px);
+      flex: 1;
+      padding: 14px 18px;
+      box-sizing: border-box;
     }
 
     @media (max-width: 768px) {
-      .sidenav {
-        width: 240px;
-      }
-      
       .main-content {
-        padding: 16px;
+        padding: 10px 12px;
       }
     }
   `]
 })
-export class LayoutComponent implements OnInit {
-  currentUser: User | null = null;
+export class LayoutComponent {
+  public readonly authService = inject(AuthService);
+  private readonly breakpointObserver = inject(BreakpointObserver);
+  private readonly destroyRef = inject(DestroyRef);
+  private readonly platformId = inject(PLATFORM_ID);
 
-  constructor(private authService: AuthService) {}
+  public readonly isMobile = signal(false);
 
-  ngOnInit(): void {
-    this.authService.currentUser$.subscribe(user => {
-      this.currentUser = user;
-    });
+  constructor() {
+    if (isPlatformBrowser(this.platformId)) {
+      this.breakpointObserver
+        .observe(['(max-width: 959px)'])
+        .pipe(takeUntilDestroyed(this.destroyRef))
+        .subscribe((state) => {
+          this.isMobile.set(state.matches);
+        });
+    }
   }
 }

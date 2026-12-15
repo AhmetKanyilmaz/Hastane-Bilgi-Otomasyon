@@ -1,33 +1,234 @@
-
-// Include theming for Angular Material with `mat.theme()`.
-// This Sass mixin will define CSS variables that are used for styling Angular Material
-// components according to the Material 3 design spec.
-// Learn more about theming and how to use it for your application's
-// custom components at https://material.angular.dev/guide/theming
 @use '@angular/material' as mat;
 
 html {
   @include mat.theme((
     color: (
       primary: mat.$azure-palette,
-      tertiary: mat.$blue-palette,
+      tertiary: mat.$cyan-palette,
     ),
     typography: Roboto,
-    density: 0,
+    density: -1,
   ));
 
-  // Default the application to a light color theme. This can be changed to
-  // `dark` to enable the dark color theme, or to `light dark` to defer to the
-  // user's system settings.
   color-scheme: light;
-
-  // Set a default background, font and text colors for the application using
-  // Angular Material's system-level CSS variables. Learn more about these
-  // variables at https://material.angular.dev/guide/system-variables
-  background-color: var(--mat-sys-surface);
-  color: var(--mat-sys-on-surface);
+  background-color: var(--hbys-bg);
+  color: var(--hbys-text);
   font: var(--mat-sys-body-medium);
-}/* You can add global styles to this file, and also import other style files */
+}
 
-html, body { height: 100%; }
-body { margin: 0; font-family: Roboto, "Helvetica Neue", sans-serif; }
+:root {
+  --hbys-navy-950: #09172d;
+  --hbys-navy-900: #0f2544;
+  --hbys-navy-800: #17345e;
+  --hbys-navy-700: #1e4479;
+  --hbys-teal-700: #0f766e;
+  --hbys-teal-600: #0d9488;
+  --hbys-teal-500: #14b8a6;
+  --hbys-teal-100: #ccfbf1;
+  --hbys-teal-50: #f0fdfa;
+  --hbys-bg: #f4f7fb;
+  --hbys-surface: #ffffff;
+  --hbys-surface-muted: #f8fafc;
+  --hbys-border: #e2e8f0;
+  --hbys-text: #0f172a;
+  --hbys-text-muted: #475569;
+  --hbys-text-subtle: #64748b;
+  --hbys-warn: #d97706;
+  --hbys-warn-bg: #fef3c7;
+  --hbys-danger: #dc2626;
+  --hbys-danger-bg: #fee2e2;
+  --hbys-success: #059669;
+  --hbys-success-bg: #d1fae5;
+  --hbys-radius-sm: 6px;
+  --hbys-radius-md: 10px;
+  --hbys-radius-lg: 14px;
+  --hbys-shadow-sm: 0 1px 3px rgba(15, 37, 68, 0.06);
+  --hbys-shadow-md: 0 4px 12px rgba(15, 37, 68, 0.08);
+}
+
+html, body {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  font-family: Roboto, "Helvetica Neue", sans-serif;
+  background-color: var(--hbys-bg);
+  color: var(--hbys-text);
+}
+
+/* Shared compact HBYS UI utilities */
+.hbys-page {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.hbys-card {
+  background: var(--hbys-surface);
+  border: 1px solid var(--hbys-border);
+  border-radius: var(--hbys-radius-md) !important;
+  box-shadow: var(--hbys-shadow-sm) !important;
+}
+
+.hbys-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.hbys-badge--teal {
+  background: var(--hbys-teal-100);
+  color: var(--hbys-teal-700);
+}
+
+.hbys-badge--warn {
+  background: var(--hbys-warn-bg);
+  color: #92400e;
+}
+
+.hbys-badge--success {
+  background: var(--hbys-success-bg);
+  color: #065f46;
+}
+
+.hbys-badge--danger {
+  background: var(--hbys-danger-bg);
+  color: #991b1b;
+}
+
+.hbys-badge--neutral {
+  background: #e2e8f0;
+  color: #334155;
+}
+
+.hbys-page-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 18px;
+  background: linear-gradient(135deg, var(--hbys-navy-900) 0%, var(--hbys-navy-800) 100%);
+  color: #fff;
+  border-radius: var(--hbys-radius-md);
+  box-shadow: var(--hbys-shadow-md);
+}
+
+.hbys-header-title {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.hbys-header-title h1 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.hbys-header-title p {
+  margin: 2px 0 0;
+  font-size: 12.5px;
+  color: #cbd5e1;
+}
+
+.hbys-header-icon {
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  background: rgba(20, 184, 166, 0.18);
+  color: var(--hbys-teal-500);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.hbys-kpi-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.hbys-kpi-card {
+  padding: 12px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-left: 3px solid var(--hbys-teal-600);
+}
+
+.hbys-kpi-label {
+  font-size: 12px;
+  color: var(--hbys-text-subtle);
+  font-weight: 500;
+}
+
+.hbys-kpi-value {
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--hbys-navy-900);
+  margin-top: 2px;
+}
+
+.hbys-kpi-icon {
+  color: var(--hbys-teal-600);
+  opacity: 0.85;
+}
+
+@media (max-width: 1023px) {
+  .hbys-kpi-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 600px) {
+  .hbys-kpi-strip {
+    grid-template-columns: 1fr;
+  }
+}
+
+.btn-teal {
+  background-color: var(--hbys-teal-600) !important;
+  color: #fff !important;
+}
+
+.empty-state {
+  padding: 36px 16px;
+  text-align: center;
+  color: var(--hbys-text-subtle);
+}
+
+.empty-state mat-icon {
+  font-size: 38px;
+  width: 38px;
+  height: 38px;
+  color: var(--hbys-teal-600);
+  margin-bottom: 6px;
+}
+
+.compact-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.title-group h1 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--hbys-navy-900);
+}
+
+.title-group p {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: var(--hbys-text-subtle);
+}

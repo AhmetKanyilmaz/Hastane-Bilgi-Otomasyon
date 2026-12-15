@@ -1,7 +1,19 @@
+export type UserRole =
+  | 'admin'
+  | 'doktor'
+  | 'hemsire'
+  | 'laborant'
+  | 'radyoloji_teknisyeni'
+  | 'mali_personel'
+  | 'sekreter'
+  | 'eczaci'
+  | 'hasta';
+
 export interface User {
   id: string;
   name: string;
-  role: 'doktor' | 'laborant' | 'mali_personel' | 'admin' | 'hasta';
+  role: UserRole;
+  roles?: UserRole[];
   email?: string;
   phone?: string;
   department?: string;

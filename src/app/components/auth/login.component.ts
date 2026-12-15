@@ -1,6 +1,6 @@
 import { Component } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { Router } from '@angular/router';
+import { ActivatedRoute, Router } from '@angular/router';
 import { MatCardModule } from '@angular/material/card';
 import { MatButtonModule } from '@angular/material/button';
 import { MatFormFieldModule } from '@angular/material/form-field';
@@ -109,52 +109,56 @@ import { LoginRequest } from '../../models/user.model';
   `,
   styles: [`
     .login-container {
-      height: 100vh;
+      min-height: 100vh;
       display: flex;
       align-items: center;
       justify-content: center;
-      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+      background: linear-gradient(135deg, var(--hbys-navy-950) 0%, var(--hbys-navy-900) 55%, var(--hbys-navy-800) 100%);
       padding: 20px;
+      box-sizing: border-box;
     }
 
     .login-card-container {
       width: 100%;
-      max-width: 400px;
+      max-width: 420px;
     }
 
     .login-card {
-      padding: 20px;
-      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3);
-      border-radius: 16px;
+      padding: 24px;
+      box-shadow: 0 20px 40px rgba(9, 23, 45, 0.45);
+      border-radius: 14px;
+      border-top: 4px solid var(--hbys-teal-500);
     }
 
     .hospital-logo {
       display: flex;
       justify-content: center;
-      margin-bottom: 20px;
+      margin-bottom: 12px;
     }
 
     .hospital-icon {
-      font-size: 48px;
-      width: 48px;
-      height: 48px;
-      color: #1976d2;
+      font-size: 42px;
+      width: 42px;
+      height: 42px;
+      color: var(--hbys-teal-600);
     }
 
     .login-title {
       text-align: center;
-      color: #333;
-      font-size: 24px;
-      margin-bottom: 8px;
+      color: var(--hbys-navy-900);
+      font-size: 21px;
+      font-weight: 700;
+      margin-bottom: 4px;
     }
 
     mat-card-subtitle {
       text-align: center;
-      color: #666;
+      color: var(--hbys-text-subtle);
+      font-size: 13px;
     }
 
     .login-content {
-      padding: 30px 0;
+      padding: 20px 0 12px;
     }
 
     .full-width {
@@ -162,76 +166,79 @@ import { LoginRequest } from '../../models/user.model';
     }
 
     .demo-accounts {
-      margin: 20px 0;
-      padding: 16px;
-      background: #f5f5f5;
-      border-radius: 8px;
+      margin: 12px 0 16px;
+      padding: 12px;
+      background: var(--hbys-surface-muted);
+      border: 1px solid var(--hbys-border);
+      border-radius: 10px;
     }
 
     .demo-accounts h4 {
-      margin: 0 0 12px 0;
-      color: #333;
-      font-size: 14px;
+      margin: 0 0 8px 0;
+      color: var(--hbys-navy-900);
+      font-size: 12.5px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
     }
 
     .demo-account {
       display: flex;
       align-items: center;
       gap: 8px;
-      padding: 8px;
-      margin: 4px 0;
+      padding: 7px 8px;
+      margin: 3px 0;
       cursor: pointer;
-      border-radius: 4px;
-      transition: background-color 0.2s;
-      font-size: 13px;
+      border-radius: 6px;
+      transition: background-color 0.18s;
+      font-size: 12.5px;
+      color: var(--hbys-text);
     }
 
     .demo-account:hover {
-      background-color: #e3f2fd;
+      background-color: var(--hbys-teal-50);
     }
 
     .demo-account mat-icon {
       font-size: 16px;
       width: 16px;
       height: 16px;
-      color: #1976d2;
+      color: var(--hbys-teal-600);
     }
 
     .login-button {
-      height: 48px;
-      font-size: 16px;
-      margin-top: 20px;
+      height: 44px;
+      font-size: 14.5px;
+      font-weight: 600;
+      margin-top: 8px;
+      background-color: var(--hbys-teal-600) !important;
+      color: #ffffff !important;
+    }
+
+    .login-button:hover {
+      background-color: var(--hbys-teal-700) !important;
     }
 
     .login-footer {
       text-align: center;
-      padding: 16px;
+      padding: 10px 0 0;
     }
 
     .demo-note {
       display: flex;
       align-items: center;
       justify-content: center;
-      gap: 8px;
-      color: #666;
+      gap: 6px;
+      color: var(--hbys-text-subtle);
       font-size: 12px;
       margin: 0;
     }
 
     .demo-note mat-icon {
-      font-size: 16px;
-      width: 16px;
-      height: 16px;
-    }
-
-    mat-option {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-    }
-
-    mat-option mat-icon {
-      margin-right: 8px;
+      font-size: 15px;
+      width: 15px;
+      height: 15px;
+      color: var(--hbys-teal-600);
     }
   `]
 })
@@ -245,6 +252,7 @@ export class LoginComponent {
   constructor(
     private authService: AuthService,
     private router: Router,
+    private route: ActivatedRoute,
     private snackBar: MatSnackBar
   ) {}
 
@@ -272,24 +280,14 @@ export class LoginComponent {
           duration: 3000,
           panelClass: ['success-snackbar']
         });
-        
-        // Redirect based on role
-        switch (response.user.role) {
-          case 'doktor':
-            this.router.navigate(['/poliklinik']);
-            break;
-          case 'laborant':
-            this.router.navigate(['/laboratuvar']);
-            break;
-          case 'mali_personel':
-            this.router.navigate(['/faturalama']);
-            break;
-          case 'admin':
-            this.router.navigate(['/dashboard']);
-            break;
-          default:
-            this.router.navigate(['/dashboard']);
+
+        const returnUrl = this.route.snapshot.queryParamMap.get('returnUrl');
+        if (returnUrl && returnUrl.startsWith('/') && !returnUrl.startsWith('/login') && !returnUrl.startsWith('/unauthorized')) {
+          this.router.navigateByUrl(returnUrl);
+          return;
         }
+
+        this.router.navigate([this.authService.getDefaultRouteForRole(response.user.role)]);
       },
       error: (error) => {
         this.snackBar.open('Giriş başarısız. Email ve şifrenizi kontrol edin.', 'Tamam', {
