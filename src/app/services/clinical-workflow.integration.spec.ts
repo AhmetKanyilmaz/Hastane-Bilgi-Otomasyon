@@ -211,7 +211,7 @@ describe('PHASE 06.1 — Cross-Module Clinical Workflow Integration', () => {
     });
   });
 
-  it('should allow legitimate repeat tests in different examinations and flow radiology report approval', () => {
+  it('should allow legitimate repeat tests in different examinations and flow radiology report approval', (done) => {
     authService.login({ email: 'dr.ahmet@hastane.com', password: '123456' }).subscribe();
 
     // Aynı muayenede mükerrer engellenir, farklı muayenede (M-2) meşru tekrar kabul edilir
@@ -247,6 +247,7 @@ describe('PHASE 06.1 — Cross-Module Clinical Workflow Integration', () => {
           poliklinikService.getLabSonuclari('2').subscribe((res) => {
             const radResult = res.find((r) => r.testAdi.includes('Tomografi'));
             expect(radResult?.sonuclar?.['Sonuç']).toBe('Patoloji saptanmadı');
+            done();
           });
         });
       });

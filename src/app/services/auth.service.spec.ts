@@ -57,8 +57,8 @@ describe('AuthService', () => {
     expect(service.getDefaultRouteForRole('hasta')).toBe('/doktor-randevu');
   });
 
-  it('should support all 9 roles and action-level permissions', () => {
-    expect(service.getDemoUsers().length).toBe(9);
+  it('should support all 12 roles and action-level permissions', () => {
+    expect(service.getDemoUsers().length).toBe(12);
 
     service.login({ email: 'dr.ahmet@hastane.com', password: '123456' }).subscribe();
     expect(service.hasPermission('muayene:write')).toBeTrue();

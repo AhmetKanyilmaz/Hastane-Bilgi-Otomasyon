@@ -8,7 +8,9 @@
       </p>
     </div>
     @if (isAdmin) {
-      <span class="hbys-badge hbys-badge--teal">9 Rol • İşlem Bazlı Yetkilendirme Aktif</span>
+      <span class="hbys-badge hbys-badge--teal">
+        Frontend Demo • {{ roleDefinitions().length }} Rol • İşlem Bazlı Yetkilendirme
+      </span>
     }
   </header>
 
@@ -74,81 +76,219 @@
   }
 
   @if (isAdmin) {
-    <section class="admin-grid" aria-label="RBAC ve kullanıcı yönetimi">
-      <div class="hbys-card panel-box">
-        <div class="panel-head">
-          <h2>Sistem Kullanıcıları</h2>
-          <span class="hbys-badge hbys-badge--teal">{{ filteredUsers.length }} / {{ allUsers.length }}</span>
-        </div>
+    <section class="hbys-card panel-box" aria-label="RBAC ve kullanıcı yönetim paneli">
+      <mat-tab-group>
+        <mat-tab label="Kullanıcı Yönetimi ({{ authService.usersSignal().length }})">
+          <div class="tab-pad">
+            <div class="crud-grid">
+              <div class="list-col">
+                <div class="filter-row">
+                  <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                    <mat-label>Personel / Birim / E-posta Ara</mat-label>
+                    <input matInput [(ngModel)]="userSearch" placeholder="Ara..." />
+                    <mat-icon matSuffix>search</mat-icon>
+                  </mat-form-field>
 
-        <div class="filter-row">
-          <mat-form-field appearance="outline" subscriptSizing="dynamic">
-            <mat-label>Personel / E-posta Ara</mat-label>
-            <input matInput [(ngModel)]="userSearch" (ngModelChange)="filterUsers()" placeholder="Ad, birim veya e-posta..." />
-            <mat-icon matSuffix>search</mat-icon>
-          </mat-form-field>
+                  <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                    <mat-label>Rol</mat-label>
+                    <mat-select [(value)]="selectedRoleFilter">
+                      <mat-option value="">Tümü</mat-option>
+                      @for (r of roleDefinitions(); track r.id) {
+                        <mat-option [value]="r.id">{{ r.label }}</mat-option>
+                      }
+                    </mat-select>
+                  </mat-form-field>
 
-          <mat-form-field appearance="outline" subscriptSizing="dynamic">
-            <mat-label>Rol Filtresi</mat-label>
-            <mat-select [(value)]="selectedRoleFilter" (selectionChange)="filterUsers()">
-              <mat-option value="">Tüm Roller</mat-option>
-              @for (item of roleMatrix; track item.role) {
-                <mat-option [value]="item.role">{{ item.label }}</mat-option>
-              }
-            </mat-select>
-          </mat-form-field>
-        </div>
+                  <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                    <mat-label>Durum</mat-label>
+                    <mat-select [(value)]="selectedStatusFilter">
+                      <mat-option value="">Tümü</mat-option>
+                      <mat-option value="aktif">Aktif</mat-option>
+                      <mat-option value="pasif">Pasif</mat-option>
+                    </mat-select>
+                  </mat-form-field>
+                </div>
 
-        <div class="table-wrap">
-          <table mat-table [dataSource]="filteredUsers" class="admin-table">
-            <ng-container matColumnDef="name">
-              <th mat-header-cell *matHeaderCellDef>Kullanıcı</th>
-              <td mat-cell *matCellDef="let u">
-                <div class="cell-strong">{{ u.name }}</div>
-                <div class="cell-sub">{{ u.email }}</div>
-              </td>
-            </ng-container>
+                <div class="table-wrap">
+                  <table mat-table [dataSource]="filteredUsers" class="admin-table">
+                    <ng-container matColumnDef="name">
+                      <th mat-header-cell *matHeaderCellDef>Kullanıcı</th>
+                      <td mat-cell *matCellDef="let u">
+                        <div class="cell-strong">{{ u.name }}</div>
+                        <div class="cell-sub">{{ u.email }}</div>
+                      </td>
+                    </ng-container>
 
-            <ng-container matColumnDef="role">
-              <th mat-header-cell *matHeaderCellDef>Rol</th>
-              <td mat-cell *matCellDef="let u">
-                <span class="hbys-badge hbys-badge--teal">{{ authService.getRoleDisplayName(u.role) }}</span>
-              </td>
-            </ng-container>
+                    <ng-container matColumnDef="role">
+                      <th mat-header-cell *matHeaderCellDef>Roller</th>
+                      <td mat-cell *matCellDef="let u">
+                        <div class="chip-wrap">
+                          @for (r of authService.getUserRoles(u); track r) {
+                            <span class="hbys-badge hbys-badge--teal">{{ authService.getRoleDisplayName(r) }}</span>
+                          }
+                        </div>
+                      </td>
+                    </ng-container>
 
-            <ng-container matColumnDef="department">
-              <th mat-header-cell *matHeaderCellDef>Birim</th>
-              <td mat-cell *matCellDef="let u">{{ u.department || '-' }}</td>
-            </ng-container>
+                    <ng-container matColumnDef="department">
+                      <th mat-header-cell *matHeaderCellDef>Departman</th>
+                      <td mat-cell *matCellDef="let u">{{ u.department || '-' }}</td>
+                    </ng-container>
 
-            <ng-container matColumnDef="permissions">
-              <th mat-header-cell *matHeaderCellDef>İzinler</th>
-              <td mat-cell *matCellDef="let u">{{ getUserPermissionCount(u) }} yetki</td>
-            </ng-container>
+                    <ng-container matColumnDef="status">
+                      <th mat-header-cell *matHeaderCellDef>Durum</th>
+                      <td mat-cell *matCellDef="let u">
+                        <span class="hbys-badge" [ngClass]="u.aktif !== false ? 'hbys-badge--success' : 'hbys-badge--danger'">
+                          {{ u.aktif !== false ? 'Aktif' : 'Pasif' }}
+                        </span>
+                      </td>
+                    </ng-container>
 
-            <tr mat-header-row *matHeaderRowDef="userColumns"></tr>
-            <tr mat-row *matRowDef="let row; columns: userColumns"></tr>
-          </table>
-        </div>
-      </div>
+                    <ng-container matColumnDef="actions">
+                      <th mat-header-cell *matHeaderCellDef>İşlem</th>
+                      <td mat-cell *matCellDef="let u">
+                        <button mat-button type="button" (click)="editUser(u)">Düzenle</button>
+                        <button mat-button type="button" (click)="toggleUserStatus(u)">
+                          {{ u.aktif !== false ? 'Pasifleştir' : 'Aktifleştir' }}
+                        </button>
+                      </td>
+                    </ng-container>
 
-      <div class="hbys-card panel-box">
-        <div class="panel-head">
-          <h2>9 Rol & Yetki Matrisi</h2>
-          <span class="hbys-badge hbys-badge--neutral">{{ roleMatrix.length }} rol</span>
-        </div>
-        <div class="role-list">
-          @for (item of roleMatrix; track item.role) {
-            <div class="role-row">
-              <div>
-                <div class="cell-strong">{{ item.label }}</div>
-                <div class="cell-sub">Varsayılan: {{ item.defaultRoute }}</div>
+                    <tr mat-header-row *matHeaderRowDef="userColumns"></tr>
+                    <tr mat-row *matRowDef="let row; columns: userColumns"></tr>
+                  </table>
+                </div>
               </div>
-              <span class="hbys-badge hbys-badge--teal">{{ item.permissionCount }} izin</span>
+
+              <div class="form-col">
+                <h3>{{ editingUserId ? 'Kullanıcı Güncelle' : 'Yeni Kullanıcı Ekle' }}</h3>
+                <div class="form-stack">
+                  <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                    <mat-label>Ad Soyad</mat-label>
+                    <input matInput [(ngModel)]="userForm.name" />
+                  </mat-form-field>
+
+                  <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                    <mat-label>E-posta</mat-label>
+                    <input matInput [(ngModel)]="userForm.email" />
+                  </mat-form-field>
+
+                  <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                    <mat-label>Departman</mat-label>
+                    <input matInput [(ngModel)]="userForm.department" />
+                  </mat-form-field>
+
+                  <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                    <mat-label>Ana Rol</mat-label>
+                    <mat-select [(ngModel)]="userForm.role">
+                      @for (r of roleDefinitions(); track r.id) {
+                        <mat-option [value]="r.id">{{ r.label }}</mat-option>
+                      }
+                    </mat-select>
+                  </mat-form-field>
+
+                  <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                    <mat-label>Ek Roller (Çoklu Rol)</mat-label>
+                    <mat-select [(ngModel)]="userForm.roles" multiple>
+                      @for (r of roleDefinitions(); track r.id) {
+                        <mat-option [value]="r.id">{{ r.label }}</mat-option>
+                      }
+                    </mat-select>
+                  </mat-form-field>
+
+                  <mat-checkbox [(ngModel)]="userForm.aktif">Hesap Aktif</mat-checkbox>
+
+                  <div class="form-actions">
+                    <button mat-raised-button type="button" class="btn-teal" (click)="saveUser()">
+                      {{ editingUserId ? 'Güncelle' : 'Kullanıcı Ekle' }}
+                    </button>
+                    @if (editingUserId) {
+                      <button mat-stroked-button type="button" (click)="resetUserForm()">İptal</button>
+                    }
+                  </div>
+                </div>
+              </div>
             </div>
-          }
-        </div>
-      </div>
+          </div>
+        </mat-tab>
+
+        <mat-tab label="Roller & İzin Matrisi ({{ roleDefinitions().length }})">
+          <div class="tab-pad">
+            <div class="crud-grid">
+              <div class="list-col role-list">
+                @for (r of roleDefinitions(); track r.id) {
+                  <div class="role-row">
+                    <div>
+                      <div class="cell-strong">{{ r.label }} <code>({{ r.id }})</code></div>
+                      <div class="cell-sub">Varsayılan: {{ r.defaultRoute }} • {{ r.permissions.length }} işlem izni</div>
+                    </div>
+                    <button mat-stroked-button type="button" (click)="editRole(r.id)">İzinleri Düzenle</button>
+                  </div>
+                }
+              </div>
+
+              <div class="form-col">
+                <h3>{{ editingRoleId ? 'Rol & İzin Düzenle' : 'Yeni Rol Oluştur' }}</h3>
+                <div class="form-stack">
+                  <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                    <mat-label>Rol Kodu</mat-label>
+                    <input matInput [(ngModel)]="roleForm.id" [disabled]="!!editingRoleId" placeholder="ornek_rol" />
+                  </mat-form-field>
+
+                  <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                    <mat-label>Rol Adı</mat-label>
+                    <input matInput [(ngModel)]="roleForm.label" placeholder="Örnek Rol" />
+                  </mat-form-field>
+
+                  <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                    <mat-label>Varsayılan Rota</mat-label>
+                    <input matInput [(ngModel)]="roleForm.defaultRoute" />
+                  </mat-form-field>
+
+                  <div class="perm-box">
+                    <div class="cell-strong">İşlem Bazlı İzinler</div>
+                    <div class="perm-grid">
+                      @for (p of allPermissions; track p.key) {
+                        <mat-checkbox
+                          [checked]="roleForm.permissions.includes(p.key)"
+                          (change)="toggleRolePermission(p.key, $event.checked)"
+                        >
+                          {{ p.label }}
+                        </mat-checkbox>
+                      }
+                    </div>
+                  </div>
+
+                  <div class="form-actions">
+                    <button mat-raised-button type="button" class="btn-teal" (click)="saveRole()">
+                      {{ editingRoleId ? 'Rolü Kaydet' : 'Rol Oluştur' }}
+                    </button>
+                    @if (editingRoleId) {
+                      <button mat-stroked-button type="button" (click)="resetRoleForm()">Yeni Rol</button>
+                    }
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </mat-tab>
+
+        <mat-tab label="Demo İşlem Geçmişi ({{ authService.auditLogs().length }})">
+          <div class="tab-pad list-stack">
+            @for (log of authService.auditLogs(); track log.id) {
+              <div class="role-row">
+                <div>
+                  <div class="cell-strong">{{ log.action }} — {{ log.target }}</div>
+                  <div class="cell-sub">{{ log.actor }} • {{ log.timestamp | date:'dd.MM.yyyy HH:mm:ss':'':'tr-TR' }}</div>
+                </div>
+                <span class="hbys-badge" [ngClass]="log.status === 'Başarılı' ? 'hbys-badge--success' : 'hbys-badge--danger'">
+                  {{ log.status }}
+                </span>
+              </div>
+            }
+          </div>
+        </mat-tab>
+      </mat-tab-group>
     </section>
   }
 

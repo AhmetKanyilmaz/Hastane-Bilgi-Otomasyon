@@ -39,7 +39,7 @@ describe('DashboardComponent', () => {
     expect(comp.visibleQuickLinks.some((l) => l.route === '/mali-isler')).toBeFalse();
   });
 
-  it('should show admin matrix, 9 users, and financial KPIs for admin role', () => {
+  it('should show admin matrix, 12 users, and financial KPIs for admin role', () => {
     authService.login({ email: 'admin@hastane.com', password: '123456' }).subscribe();
     const fixture = TestBed.createComponent(DashboardComponent);
     fixture.detectChanges();
@@ -47,12 +47,11 @@ describe('DashboardComponent', () => {
 
     expect(comp.isAdmin).toBeTrue();
     expect(comp.canViewFinancials).toBeTrue();
-    expect(comp.allUsers.length).toBe(9);
-    expect(comp.roleMatrix.length).toBe(9);
-    expect(comp.visibleQuickLinks.length).toBe(10);
+    expect(authService.usersSignal().length).toBe(12);
+    expect(comp.roleDefinitions().length).toBe(12);
+    expect(comp.visibleQuickLinks.length).toBe(4);
 
     comp.selectedRoleFilter = 'hemsire';
-    comp.filterUsers();
     expect(comp.filteredUsers.length).toBe(1);
     expect(comp.filteredUsers[0].name).toBe('Zeynep Arslan');
   });

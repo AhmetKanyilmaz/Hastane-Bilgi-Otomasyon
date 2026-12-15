@@ -49,11 +49,11 @@ describe('SidebarComponent', () => {
     const sections = fixture.componentInstance.visibleSections;
     const visibleRoutes = sections.flatMap((s) => s.items).map((i) => i.route);
 
-    expect(visibleRoutes).toEqual(['/dashboard', '/laboratuvar', '/laborant-ekrani', '/radyoloji']);
+    expect(visibleRoutes).toEqual(['/dashboard', '/laboratuvar', '/laborant-ekrani']);
     expect(sections.some((s) => s.title === 'İdari ve Mali Modüller')).toBeFalse();
   });
 
-  it('should show all 14 module routes for admin role', () => {
+  it('should show administrative routes for admin role and exclude clinical execution routes', () => {
     const fixture = TestBed.createComponent(SidebarComponent);
     const admin: User = { id: '4', name: 'Admin User', role: 'admin' };
     fixture.componentRef.setInput('currentUser', admin);
@@ -63,7 +63,16 @@ describe('SidebarComponent', () => {
       .flatMap((s) => s.items)
       .map((i) => i.route);
 
-    expect(visibleRoutes.length).toBe(14);
+    expect(visibleRoutes).toEqual([
+      '/dashboard',
+      '/mali-isler',
+      '/muhasebe-ekrani',
+      '/insan-kaynaklari',
+      '/stok-yonetimi',
+      '/raporlama',
+    ]);
+    expect(visibleRoutes).not.toContain('/doktor-ekrani');
+    expect(visibleRoutes).not.toContain('/laborant-ekrani');
   });
 
   it('should combine menu items for multi-role user', () => {

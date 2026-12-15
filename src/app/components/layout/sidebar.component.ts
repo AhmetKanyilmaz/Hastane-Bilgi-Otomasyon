@@ -355,12 +355,11 @@ export class SidebarComponent {
   public readonly authService = inject(AuthService);
 
   get visibleSections(): NavSection[] {
-    const roles = getEffectiveRoles(this.currentUser);
-    if (roles.length === 0) return [];
+    if (!this.currentUser) return [];
 
     return SIDEBAR_SECTIONS.map((section) => ({
       title: section.title,
-      items: section.items.filter((item) => item.roles.some((r) => roles.includes(r))),
+      items: section.items.filter((item) => this.authService.canAccessRoute(item.route, this.currentUser)),
     })).filter((section) => section.items.length > 0);
   }
 }
