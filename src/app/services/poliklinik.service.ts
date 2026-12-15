@@ -1,9 +1,14 @@
-import { Injectable } from '@angular/core';
+import { Injectable, inject } from '@angular/core';
 import { BehaviorSubject, Observable, of } from 'rxjs';
 import { delay, map } from 'rxjs/operators';
 import { Doktor, Poliklinik, POLIKLINIKLER, Gun, RandevuSlot, YeniRandevu, RandevuOncelik } from '../models/poliklinik.model';
 import { Randevu as MuayeneRandevu, Muayene, Istem } from '../models/muayene.model';
 import { Hasta } from '../models/hasta.model';
+import { HastaService } from '../features/hasta/hasta.service';
+import { LabService } from '../features/laboratuvar/lab.service';
+import { RadyolojiService } from './radyoloji.service';
+import { FaturalandirmaService } from '../features/faturalama/faturalama.service';
+import { AuthService } from './auth.service';
 
 @Injectable({
   providedIn: 'root'
@@ -290,6 +295,11 @@ export class PoliklinikService {
 
   private selectedPatientSubject = new BehaviorSubject<Hasta | null>(null);
   public selectedPatient$ = this.selectedPatientSubject.asObservable();
+  private readonly hastaService = inject(HastaService);
+  private readonly labService = inject(LabService);
+  private readonly radyolojiService = inject(RadyolojiService);
+  private readonly faturalandirmaService = inject(FaturalandirmaService);
+  private readonly authService = inject(AuthService);
 
   constructor() { }
 
@@ -392,9 +402,47 @@ export class PoliklinikService {
     return of(this.mockRandevular);
   }
 
+  createRandevuForHasta(
+    hasta: Hasta,
+    options: { saat: string; tip?: string; departman?: string; oda?: string }
+  ): Observable<MuayeneRandevu> {
+    const activeUser = this.authService.getCurrentUser();
+    const docNameParts = (activeUser?.name || 'Dr. Ahmet Yılmaz').split(' ');
+    const yeniRandevu: MuayeneRandevu = {
+      id: `rnd-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+      hastaId: hasta.id,
+      hasta: {
+        ad: hasta.ad,
+        soyad: hasta.soyad,
+        tcKimlik: hasta.tcKimlik,
+        telefon: hasta.telefon,
+      },
+      doktorId: activeUser?.id || '1',
+      doktor: {
+        ad: docNameParts.slice(0, -1).join(' ') || 'Dr. Ahmet',
+        soyad: docNameParts.slice(-1)[0] || 'Yılmaz',
+        uzmanlik: activeUser?.specialization || 'İç Hastalıkları',
+      },
+      tarih: new Date(),
+      saat: options.saat,
+      durum: 'Bekliyor',
+      tip: (options.tip as any) || 'İlk Muayene',
+      departman: options.departman || activeUser?.department || 'Dahiliye',
+      oda: options.oda || '101',
+      createdAt: new Date(),
+    };
+    this.mockRandevular.unshift(yeniRandevu);
+    return of(yeniRandevu);
+  }
+
   getHastaDetay(hastaId: string): Observable<Hasta | null> {
-    const hasta = this.mockHastalar.find((h) => h.id === hastaId);
-    return of(hasta || null);
+    let found: Hasta | undefined;
+    this.hastaService.getHastaById(hastaId).subscribe((h) => (found = h));
+    if (found) {
+      return of(found);
+    }
+    const fallback = this.mockHastalar.find((h) => h.id === hastaId);
+    return of(fallback || null);
   }
 
   selectPatient(hasta: Hasta): void {
@@ -422,28 +470,56 @@ export class PoliklinikService {
     ]);
   }
 
-  getLabSonuclari(_hastaId: string): Observable<any[]> {
-    return of([
-      {
-        id: '1',
-        testAdi: 'Tam Kan Sayımı',
-        tarih: new Date('2024-01-10'),
-        durum: 'Tamamlandı',
-        sonuclar: { Hemoglobin: '14.2 g/dL', Hematokrit: '%42.1', Lökosit: '7200/mm³' },
+  getLabSonuclari(hastaId: string): Observable<any[]> {
+    const approvedLab = this.labService.getApprovedSonuclarByHasta(hastaId).map((s) => {
+      const sonuclarMap: Record<string, string> = {};
+      for (const item of s.sonuclar) {
+        sonuclarMap[item.parametre] = `${item.deger} ${item.birim}`.trim();
+      }
+      return {
+        id: s.id,
+        testAdi: s.testAdi,
+        tarih: s.sonucTarihi,
+        durum: s.durum,
+        sonuclar: sonuclarMap,
+      };
+    });
+
+    const approvedRad = this.radyolojiService.getApprovedByHasta(hastaId).map((r) => ({
+      id: r.id,
+      testAdi: `${r.tetkikAdi} (Radyoloji)`,
+      tarih: r.rapor?.raporTarihi || r.istekTarihi,
+      durum: r.durum,
+      sonuclar: {
+        Sonuç: r.rapor?.sonuc || 'Raporlandı',
+        Durum: r.durum,
       },
-      {
-        id: '2',
-        testAdi: 'Biyokimya Paneli',
-        tarih: new Date('2024-01-10'),
-        durum: 'Tamamlandı',
-        sonuclar: { Glukoz: '95 mg/dL', Kreatinin: '0.9 mg/dL', ALT: '28 U/L' },
-      },
-    ]);
+    }));
+
+    return of([...approvedLab, ...approvedRad]);
   }
 
-  createIstem(istem: Partial<Istem>): Observable<Istem> {
-    return of({
-      id: Date.now().toString(),
+  createIstem(
+    istem: Partial<Istem> & {
+      hastaId?: string;
+      hastaAdi?: string;
+      hastaTcKimlik?: string;
+      muayeneId?: string;
+    }
+  ): Observable<Istem> {
+    const activeUser = this.authService.getCurrentUser();
+    const doktorId = activeUser?.id || '1';
+    const doktorAdi = activeUser?.name || 'Dr. Ahmet Yılmaz';
+    const selectedHasta = this.selectedPatientSubject.value;
+    const hastaId = istem.hastaId || selectedHasta?.id || '1';
+    const hastaAdi =
+      istem.hastaAdi ||
+      (selectedHasta ? `${selectedHasta.ad} ${selectedHasta.soyad}` : 'Ahmet Yılmaz');
+    const hastaTcKimlik = istem.hastaTcKimlik || selectedHasta?.tcKimlik;
+    const istemId = `IST-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+
+    const created: Istem = {
+      id: istemId,
       tip: istem.tip || 'Laboratuvar',
       kategori: istem.kategori || '',
       testAdi: istem.testAdi || '',
@@ -452,15 +528,47 @@ export class PoliklinikService {
       durum: 'Bekliyor',
       istenmeTarihi: new Date(),
       doktorNotu: istem.doktorNotu,
-    });
+    };
+
+    if (created.tip === 'Radyoloji') {
+      this.radyolojiService.enqueueFromPoliklinik({
+        hastaId,
+        hastaAdi,
+        hastaTcKimlik,
+        muayeneId: istem.muayeneId,
+        testAdi: created.testAdi,
+        acilDurum: created.acilDurum,
+        doktorId,
+        doktorAdi,
+        poliklinikAdi: activeUser?.department || 'Dahiliye',
+        doktorNotu: created.doktorNotu,
+      });
+    } else {
+      this.labService.enqueueFromPoliklinik({
+        istemId,
+        hastaId,
+        hastaAdi,
+        hastaTcKimlik,
+        muayeneId: istem.muayeneId,
+        testAdi: created.testAdi,
+        kategori: created.kategori,
+        acilDurum: created.acilDurum,
+        doktorAdi,
+        doktorNotu: created.doktorNotu,
+      });
+    }
+
+    return of(created);
   }
 
   saveMuayene(muayene: Partial<Muayene>): Observable<Muayene> {
-    return of({
-      id: Date.now().toString(),
+    const activeUser = this.authService.getCurrentUser();
+    const muayeneId = `muayene-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+    const yeniMuayene: Muayene = {
+      id: muayeneId,
       randevuId: muayene.randevuId || '',
       hastaId: muayene.hastaId || '',
-      doktorId: '1',
+      doktorId: activeUser?.id || '1',
       tarih: new Date(),
       sikayet: muayene.sikayet || '',
       fizikMuayene: muayene.fizikMuayene || '',
@@ -471,7 +579,19 @@ export class PoliklinikService {
       kontrolTarihi: muayene.kontrolTarihi,
       notlar: muayene.notlar,
       durum: 'Tamamlandı',
-    });
+    };
+
+    if (yeniMuayene.hastaId) {
+      this.faturalandirmaService.addBillableAction({
+        referenceId: `muayene:${yeniMuayene.randevuId || yeniMuayene.id}`,
+        hastaId: yeniMuayene.hastaId,
+        hizmetAdi: 'Poliklinik Muayenesi',
+        kategori: 'Muayene',
+        tutar: 250,
+      });
+    }
+
+    return of(yeniMuayene);
   }
 
   updateRandevuDurum(randevuId: string, durum: string): Observable<boolean> {

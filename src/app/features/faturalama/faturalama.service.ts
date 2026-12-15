@@ -1,14 +1,17 @@
-import { Injectable } from '@angular/core';
-import { BehaviorSubject, Observable, of, Subject } from 'rxjs';
+import { Injectable, inject } from '@angular/core';
+import { BehaviorSubject, Observable, of } from 'rxjs';
 import { Fatura, FaturaItem, SGKBildirim, MaliRapor } from '../../models/fatura.model';
+import { HastaService } from '../hasta/hasta.service';
 
 @Injectable({
   providedIn: 'root'
 })
 export class FaturalandirmaService {
   
-  private billableActionsSubject = new Subject<any>();
+  private billableActionsSubject = new BehaviorSubject<any[]>([]);
   public billableActions$ = this.billableActionsSubject.asObservable();
+  private readonly hastaService = inject(HastaService);
+  private readonly processedActionRefs = new Set<string>();
 
   private mockFaturalar: Fatura[] = [
     {
@@ -189,18 +192,30 @@ export class FaturalandirmaService {
     return of(fatura || null);
   }
 
-  createFatura(hastaId: string, items: FaturaItem[]): Observable<Fatura> {
+  createFatura(hastaId: string, items: FaturaItem[], hastaMeta?: { ad?: string; soyad?: string; tcKimlik?: string }): Observable<Fatura> {
     const toplamTutar = items.reduce((total, item) => total + item.toplam, 0);
-    
+    let patientInfo = { ad: hastaMeta?.ad || 'Hasta', soyad: hastaMeta?.soyad || '', tcKimlik: hastaMeta?.tcKimlik || '00000000000' };
+    let sigortaTip: 'SGK' | 'Özel' | 'Yok' = 'SGK';
+    let sigortaOrani = 80;
+
+    this.hastaService.getHastaById(hastaId).subscribe((h) => {
+      if (h) {
+        patientInfo = { ad: h.ad, soyad: h.soyad, tcKimlik: h.tcKimlik };
+        if (h.sigorta?.tip === 'Özel') {
+          sigortaTip = 'Özel';
+          sigortaOrani = 80;
+        } else if (h.sigorta?.tip === 'Yok') {
+          sigortaTip = 'Yok';
+          sigortaOrani = 0;
+        }
+      }
+    });
+
     const yeniFatura: Fatura = {
-      id: Date.now().toString(),
+      id: Date.now().toString() + Math.floor(Math.random() * 100),
       faturaNo: this.generateFaturaNo(),
       hastaId: hastaId,
-      hasta: {
-        ad: 'Yeni',
-        soyad: 'Hasta',
-        tcKimlik: '00000000000'
-      },
+      hasta: patientInfo,
       tarih: new Date(),
       durum: 'Bekliyor',
       items: items,
@@ -208,15 +223,13 @@ export class FaturalandirmaService {
       odenentTutar: 0,
       kalanTutar: toplamTutar,
       sigorta: {
-        tip: 'SGK',
-        orani: 80,
-        tutari: toplamTutar * 0.8
+        tip: sigortaTip,
+        orani: sigortaOrani,
+        tutari: toplamTutar * (sigortaOrani / 100)
       }
     };
 
     this.mockFaturalar.push(yeniFatura);
-    console.log('Yeni fatura oluşturuldu:', yeniFatura);
-    
     return of(yeniFatura);
   }
 
@@ -303,9 +316,57 @@ export class FaturalandirmaService {
     return of(rapport);
   }
 
-  // Diğer modüllerden gelen faturalanabilir işlemler için
-  addBillableAction(action: any): void {
-    this.billableActionsSubject.next(action);
+  // Diğer modüllerden gelen faturalanabilir işlemler için (mükerrer korumalı)
+  addBillableAction(action: {
+    referenceId?: string;
+    hastaId: string;
+    hastaAdi?: string;
+    hastaTcKimlik?: string;
+    hizmetAdi: string;
+    kategori: FaturaItem['kategori'];
+    tutar: number;
+  }): Fatura | null {
+    const refKey = action.referenceId || `${action.hastaId}:${action.kategori}:${action.hizmetAdi}`;
+    if (this.processedActionRefs.has(refKey)) {
+      return null;
+    }
+    this.processedActionRefs.add(refKey);
+
+    const newItem: FaturaItem = {
+      id: `item-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+      kod: refKey.toUpperCase().slice(0, 12),
+      ad: action.hizmetAdi,
+      kategori: action.kategori,
+      miktar: 1,
+      birimFiyat: action.tutar,
+      toplam: action.tutar,
+    };
+
+    const existingPending = this.mockFaturalar.find(
+      (f) => f.hastaId === action.hastaId && f.durum === 'Bekliyor'
+    );
+
+    if (existingPending) {
+      existingPending.items.push(newItem);
+      existingPending.toplamTutar += action.tutar;
+      existingPending.kalanTutar = existingPending.toplamTutar - existingPending.odenentTutar;
+      if (existingPending.sigorta.orani > 0) {
+        existingPending.sigorta.tutari = existingPending.toplamTutar * (existingPending.sigorta.orani / 100);
+      }
+      this.billableActionsSubject.next([...this.billableActionsSubject.value, action]);
+      return existingPending;
+    }
+
+    const parts = (action.hastaAdi || '').trim().split(/\s+/);
+    let created: Fatura | null = null;
+    this.createFatura(action.hastaId, [newItem], {
+      ad: parts[0] || undefined,
+      soyad: parts.slice(1).join(' ') || undefined,
+      tcKimlik: action.hastaTcKimlik,
+    }).subscribe((f) => (created = f));
+
+    this.billableActionsSubject.next([...this.billableActionsSubject.value, action]);
+    return created;
   }
 
   private generateFaturaNo(): string {

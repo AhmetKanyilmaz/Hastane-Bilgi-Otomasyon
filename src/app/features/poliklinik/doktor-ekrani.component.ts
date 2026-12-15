@@ -520,8 +520,15 @@ export class DoktorEkraniComponent implements OnInit {
   sendIstem(): void {
     if (this.selectedTests.length === 0 || !this.selectedHasta) return;
 
+    const hastaId = this.selectedHasta.id;
+    const hastaAdi = `${this.selectedHasta.ad} ${this.selectedHasta.soyad}`;
+    const hastaTcKimlik = this.selectedHasta.tcKimlik;
+
     this.selectedTests.forEach((test) => {
       this.poliklinikService.createIstem({
+        hastaId,
+        hastaAdi,
+        hastaTcKimlik,
         tip: this.getTestTip(test) as 'Laboratuvar' | 'Radyoloji',
         kategori: this.getTestKategori(test),
         testAdi: test,

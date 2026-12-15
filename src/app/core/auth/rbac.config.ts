@@ -9,7 +9,9 @@ export type Permission =
   | 'muayene:write'
   | 'istem:create'
   | 'lab:process'
+  | 'lab:approve'
   | 'radyoloji:process'
+  | 'radyoloji:approve'
   | 'fatura:manage'
   | 'stok:manage'
   | 'ik:manage'
@@ -48,7 +50,9 @@ export const ROLE_PERMISSIONS: Record<UserRole, Permission[]> = {
     'muayene:write',
     'istem:create',
     'lab:process',
+    'lab:approve',
     'radyoloji:process',
+    'radyoloji:approve',
     'fatura:manage',
     'stok:manage',
     'ik:manage',
@@ -57,8 +61,8 @@ export const ROLE_PERMISSIONS: Record<UserRole, Permission[]> = {
   ],
   doktor: ['hasta:read', 'hasta:write', 'randevu:manage', 'muayene:write', 'istem:create', 'rapor:view'],
   hemsire: ['hasta:read', 'randevu:manage', 'istem:create'],
-  laborant: ['lab:process'],
-  radyoloji_teknisyeni: ['radyoloji:process'],
+  laborant: ['lab:process', 'lab:approve'],
+  radyoloji_teknisyeni: ['radyoloji:process', 'radyoloji:approve'],
   mali_personel: ['fatura:manage', 'stok:manage', 'rapor:view'],
   sekreter: ['hasta:read', 'hasta:write', 'randevu:manage'],
   eczaci: ['stok:manage'],
