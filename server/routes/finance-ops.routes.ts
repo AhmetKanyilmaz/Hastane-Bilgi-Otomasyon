@@ -119,6 +119,153 @@ export function createFinanceOpsRouter(hbysDb: HbysDatabase): Router {
     );
   });
 
+  router.post('/invoices', requirePermission('fatura:manage'), (req, res) => {
+    const auth = req.auth!;
+    const patientId = String(req.body?.hastaId || '').trim();
+    const rawInsuranceType = String(req.body?.sigortaTipi || 'Yok').trim();
+    const insuranceType: 'SGK' | 'Özel' | 'Yok' =
+      rawInsuranceType === 'SGK'
+        ? 'SGK'
+        : rawInsuranceType === 'Özel' || rawInsuranceType === 'Özel Sigorta'
+          ? 'Özel'
+          : rawInsuranceType === 'Yok'
+            ? 'Yok'
+            : ('' as 'Yok');
+    const rawItems = Array.isArray(req.body?.items) ? req.body.items : [];
+
+    if (!patientId) {
+      res.status(400).json({ error: 'hastaId zorunludur.' });
+      return;
+    }
+    if (!['SGK', 'Özel', 'Yok'].includes(insuranceType)) {
+      res.status(400).json({ error: 'Geçersiz sigorta tipi.' });
+      return;
+    }
+    if (rawItems.length === 0) {
+      res.status(400).json({ error: 'En az bir fatura kalemi girilmelidir.' });
+      return;
+    }
+
+    const patient = hbysDb.db.prepare('SELECT id, first_name, last_name, tc_kimlik FROM patients WHERE id = ?').get(patientId);
+    if (!patient) {
+      res.status(404).json({ error: 'Hasta bulunamadı.' });
+      return;
+    }
+
+    const parsedItems: Array<{
+      kod: string;
+      ad: string;
+      kategori: string;
+      miktar: number;
+      birimFiyatKurus: number;
+      toplamKurus: number;
+      referenceId: string | null;
+    }> = [];
+
+    for (const it of rawItems) {
+      const ad = String(it?.ad || '').trim();
+      const kod = String(it?.kod || 'HZM001').trim();
+      const kategori = String(it?.kategori || 'Diğer').trim();
+      const miktar = Number(it?.miktar ?? 1);
+      const birimFiyatKurus = Number(it?.birimFiyatKurus);
+      if (!ad || !Number.isInteger(miktar) || miktar <= 0 || !Number.isInteger(birimFiyatKurus) || birimFiyatKurus < 0) {
+        res.status(400).json({ error: 'Tüm kalemlerde geçerli ad, pozitif tam sayı miktar ve kuruş birim fiyat olmalıdır.' });
+        return;
+      }
+      parsedItems.push({
+        kod,
+        ad,
+        kategori,
+        miktar,
+        birimFiyatKurus,
+        toplamKurus: miktar * birimFiyatKurus,
+        referenceId: it?.referenceId ? String(it.referenceId).trim() : null,
+      });
+    }
+
+    try {
+      const created = hbysDb.withTransaction(() => {
+        const totalKurus = parsedItems.reduce((sum, x) => sum + x.toplamKurus, 0);
+        const split = calculateInsuranceSplit(totalKurus, insuranceType);
+        const now = new Date().toISOString();
+        const invoiceId = generateId('inv');
+        const invoiceNo = `FTR-${new Date().getFullYear()}-${String(Date.now()).slice(-6)}`;
+
+        hbysDb.db
+          .prepare(
+            `INSERT INTO invoices
+               (id, invoice_no, patient_id, issued_at, status, total_kurus, insurance_type, insurance_rate, insurance_share_kurus, patient_share_kurus, paid_kurus, remaining_kurus, created_at, updated_at)
+             VALUES (?, ?, ?, ?, 'Beklemede', ?, ?, ?, ?, ?, 0, ?, ?, ?)`
+          )
+          .run(
+            invoiceId,
+            invoiceNo,
+            patientId,
+            now,
+            totalKurus,
+            insuranceType,
+            split.rate,
+            split.insuranceShareKurus,
+            split.patientShareKurus,
+            split.patientShareKurus,
+            now,
+            now
+          );
+
+        const insertedItems = parsedItems.map((it) => {
+          const itemId = generateId('iit');
+          hbysDb.db
+            .prepare(
+              `INSERT INTO invoice_items (id, invoice_id, reference_id, service_code, description, category, quantity, unit_price_kurus, total_kurus, created_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+            )
+            .run(itemId, invoiceId, it.referenceId, it.kod, it.ad, it.kategori, it.miktar, it.birimFiyatKurus, it.toplamKurus, now);
+          return { id: itemId, ...it };
+        });
+
+        recordAudit(hbysDb, {
+          actorUserId: auth.userId,
+          actorName: auth.name,
+          action: 'INVOICE_CREATED',
+          entityType: 'invoice',
+          entityId: invoiceId,
+          status: 'Başarılı',
+          details: { invoiceNo, totalKurus, insuranceType },
+        });
+
+        return {
+          id: invoiceId,
+          faturaNo: invoiceNo,
+          hastaId: patientId,
+          hasta: {
+            ad: String(patient['first_name']),
+            soyad: String(patient['last_name']),
+            tcKimlikMasked: maskTcKimlik(String(patient['tc_kimlik'])),
+          },
+          tarih: now,
+          durum: 'Beklemede',
+          toplamKurus: totalKurus,
+          sigortaTipi: insuranceType,
+          sigortaOrani: split.rate,
+          sigortaPayiKurus: split.insuranceShareKurus,
+          hastaPayiKurus: split.patientShareKurus,
+          odenenKurus: 0,
+          kalanKurus: split.patientShareKurus,
+          items: insertedItems,
+          odemeler: [],
+        };
+      });
+      res.status(201).json(created);
+    } catch (err: unknown) {
+      const msg = (err as Error).message || '';
+      if (msg.includes('UNIQUE')) {
+        res.status(409).json({ error: 'Aynı klinik işlem referansı birden fazla faturalandırılamaz.' });
+        return;
+      }
+      res.status(500).json({ error: msg || 'Fatura oluşturulamadı.' });
+    }
+  });
+
   router.post('/invoices/billable-action', requirePermission('fatura:manage'), (req, res) => {
     const referenceId = String(req.body?.referenceId || '').trim();
     const patientId = String(req.body?.hastaId || '').trim();
@@ -445,6 +592,132 @@ export function createFinanceOpsRouter(hbysDb: HbysDatabase): Router {
     }
   });
 
+  router.get('/stock/movements', requirePermission('stok:manage'), (_req, res) => {
+    const rows = hbysDb.db
+      .prepare(
+        `SELECT m.*, s.name as item_name FROM stock_movements m
+         JOIN stock_items s ON s.id = m.stock_item_id
+         ORDER BY m.created_at DESC LIMIT 200`
+      )
+      .all();
+    res.json(
+      rows.map((r) => ({
+        id: String(r['id']),
+        stokKalemiId: String(r['stock_item_id']),
+        stokKalemiAdi: String(r['item_name']),
+        hareketTipi: String(r['movement_type']),
+        miktar: Number(r['quantity']),
+        oncekiMiktar: Number(r['previous_quantity']),
+        yeniMiktar: Number(r['new_quantity']),
+        birimFiyatKurus: Number(r['unit_price_kurus']),
+        toplamTutarKurus: Number(r['total_kurus']),
+        kullanici: String(r['user_name']),
+        aciklama: String(r['description'] || ''),
+        belgeNo: r['document_no'] ? String(r['document_no']) : undefined,
+        tarih: String(r['created_at']),
+      }))
+    );
+  });
+
+  router.get('/stock/suppliers', requirePermission('stok:manage'), (_req, res) => {
+    const rows = hbysDb.db.prepare('SELECT * FROM suppliers ORDER BY name ASC').all();
+    res.json(
+      rows.map((r) => ({
+        id: String(r['id']),
+        kod: String(r['code']),
+        unvan: String(r['name']),
+        yetkiliKisi: String(r['contact_person']),
+        telefon: String(r['phone']),
+        email: String(r['email'] || ''),
+        adres: String(r['address'] || ''),
+        vergiNo: String(r['tax_no'] || ''),
+        durum: String(r['status']),
+      }))
+    );
+  });
+
+  router.post('/stock/suppliers', requirePermission('stok:manage'), (req, res) => {
+    const kod = String(req.body?.kod || '').trim().toUpperCase();
+    const unvan = String(req.body?.unvan || '').trim();
+    if (!kod || !unvan) {
+      res.status(400).json({ error: 'Tedarikçi kodu ve ünvanı zorunludur.' });
+      return;
+    }
+    const id = generateId('sup');
+    try {
+      hbysDb.db
+        .prepare(
+          `INSERT INTO suppliers (id, code, name, contact_person, phone, email, address, tax_no, status, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'Aktif', ?)`
+        )
+        .run(
+          id, kod, unvan, String(req.body?.yetkiliKisi || ''), String(req.body?.telefon || ''),
+          String(req.body?.email || ''), String(req.body?.adres || ''), String(req.body?.vergiNo || ''),
+          new Date().toISOString()
+        );
+      res.status(201).json({ id, kod, unvan, durum: 'Aktif' });
+    } catch (err: unknown) {
+      if (String((err as Error).message).includes('UNIQUE')) {
+        res.status(409).json({ error: 'Bu tedarikçi kodu zaten kayıtlı.' });
+        return;
+      }
+      throw err;
+    }
+  });
+
+  router.get('/stock/requests', requirePermission('stok:manage'), (_req, res) => {
+    const rows = hbysDb.db.prepare('SELECT * FROM stock_requests ORDER BY created_at DESC').all();
+    res.json(
+      rows.map((r) => ({
+        id: String(r['id']),
+        departman: String(r['department']),
+        talepEden: String(r['requester_name']),
+        talepTarihi: String(r['created_at']),
+        aciklama: String(r['description'] || ''),
+        durum: String(r['status']),
+        onaylayanKisi: r['approved_by_name'] ? String(r['approved_by_name']) : undefined,
+        onayTarihi: r['approved_at'] ? String(r['approved_at']) : undefined,
+        kalemleri: JSON.parse(String(r['items_json'] || '[]')),
+      }))
+    );
+  });
+
+  router.post('/stock/requests', requirePermission('stok:manage'), (req, res) => {
+    const departman = String(req.body?.departman || '').trim();
+    const kalemleri = Array.isArray(req.body?.kalemleri) ? req.body.kalemleri : [];
+    if (!departman || kalemleri.length === 0) {
+      res.status(400).json({ error: 'Departman ve en az bir talep kalemi zorunludur.' });
+      return;
+    }
+    const id = generateId('sreq');
+    const now = new Date().toISOString();
+    hbysDb.db
+      .prepare(
+        `INSERT INTO stock_requests (id, department, requester_name, description, status, items_json, created_at)
+         VALUES (?, ?, ?, ?, 'Bekliyor', ?, ?)`
+      )
+      .run(id, departman, req.auth!.name, String(req.body?.aciklama || ''), JSON.stringify(kalemleri), now);
+    res.status(201).json({ id, departman, talepEden: req.auth!.name, durum: 'Bekliyor', talepTarihi: now, kalemleri });
+  });
+
+  router.patch('/stock/requests/:id', requirePermission('stok:manage'), (req, res) => {
+    const id = String(req.params['id']);
+    const durum = String(req.body?.durum || '').trim();
+    if (!['Onaylandı', 'Reddedildi', 'Tamamlandı'].includes(durum)) {
+      res.status(400).json({ error: 'Geçersiz talep durumu.' });
+      return;
+    }
+    const existing = hbysDb.db.prepare('SELECT id FROM stock_requests WHERE id = ?').get(id);
+    if (!existing) {
+      res.status(404).json({ error: 'Stok talebi bulunamadı.' });
+      return;
+    }
+    hbysDb.db
+      .prepare('UPDATE stock_requests SET status = ?, approved_by_name = ?, approved_at = ? WHERE id = ?')
+      .run(durum, req.auth!.name, new Date().toISOString(), id);
+    res.json({ ok: true, id, durum });
+  });
+
   // =========================================================================
   // HUMAN RESOURCES (Unique Sicil No + Date/Shift Validation)
   // =========================================================================
@@ -516,6 +789,80 @@ export function createFinanceOpsRouter(hbysDb: HbysDatabase): Router {
     });
 
     res.status(201).json({ id, sicilNo, ad, soyad, departman, durum: 'Aktif' });
+  });
+
+  router.patch('/hr/employees/:id', requirePermission('ik:manage'), (req, res) => {
+    const id = String(req.params['id']);
+    const existing = hbysDb.db.prepare('SELECT * FROM employees WHERE id = ?').get(id);
+    if (!existing) {
+      res.status(404).json({ error: 'Personel bulunamadı.' });
+      return;
+    }
+    const ad = req.body?.ad ? String(req.body.ad).trim() : String(existing['first_name']);
+    const soyad = req.body?.soyad ? String(req.body.soyad).trim() : String(existing['last_name']);
+    const telefon = req.body?.telefon ? String(req.body.telefon).trim() : String(existing['phone']);
+    const pozisyon = req.body?.pozisyon ? String(req.body.pozisyon).trim() : String(existing['position']);
+    const departman = req.body?.departman ? String(req.body.departman).trim() : String(existing['department']);
+    const maasKurus = req.body?.maasKurus !== undefined ? Math.max(0, Math.round(Number(req.body.maasKurus))) : Number(existing['salary_kurus']);
+    const durum = req.body?.durum ? String(req.body.durum) : String(existing['status']);
+    hbysDb.db
+      .prepare('UPDATE employees SET first_name = ?, last_name = ?, phone = ?, position = ?, department = ?, salary_kurus = ?, status = ?, updated_at = ? WHERE id = ?')
+      .run(ad, soyad, telefon, pozisyon, departman, maasKurus, durum, new Date().toISOString(), id);
+    res.json({ id, ad, soyad, departman, pozisyon, maasKurus, durum });
+  });
+
+  router.get('/hr/leaves', requirePermission('ik:manage'), (_req, res) => {
+    const rows = hbysDb.db
+      .prepare(
+        `SELECT l.*, e.first_name, e.last_name FROM leave_requests l
+         JOIN employees e ON e.id = l.employee_id ORDER BY l.created_at DESC`
+      )
+      .all();
+    res.json(
+      rows.map((r) => ({
+        id: String(r['id']),
+        personelId: String(r['employee_id']),
+        personelAdi: `${String(r['first_name'])} ${String(r['last_name'])}`,
+        izinTipi: String(r['leave_type']),
+        baslangicTarihi: String(r['start_date']),
+        bitisTarihi: String(r['end_date']),
+        gun: Number(r['days']),
+        aciklama: String(r['reason'] || ''),
+        durum: String(r['status']),
+        talepTarihi: String(r['created_at']),
+      }))
+    );
+  });
+
+  router.patch('/hr/leaves/:id/reject', requirePermission('ik:manage'), (req, res) => {
+    const id = String(req.params['id']);
+    const existing = hbysDb.db.prepare('SELECT id FROM leave_requests WHERE id = ?').get(id);
+    if (!existing) {
+      res.status(404).json({ error: 'İzin talebi bulunamadı.' });
+      return;
+    }
+    hbysDb.db.prepare("UPDATE leave_requests SET status = 'Reddedildi', updated_at = ? WHERE id = ?").run(new Date().toISOString(), id);
+    res.json({ ok: true, id, durum: 'Reddedildi' });
+  });
+
+  router.get('/hr/shifts', requirePermission('ik:manage'), (_req, res) => {
+    const rows = hbysDb.db
+      .prepare(
+        `SELECT s.*, e.first_name, e.last_name FROM shift_schedules s
+         JOIN employees e ON e.id = s.employee_id ORDER BY s.shift_date DESC`
+      )
+      .all();
+    res.json(
+      rows.map((r) => ({
+        id: String(r['id']),
+        personelId: String(r['employee_id']),
+        personelAdi: `${String(r['first_name'])} ${String(r['last_name'])}`,
+        tarih: String(r['shift_date']),
+        vardiya: String(r['shift_type']),
+        baslangicSaati: String(r['start_time']),
+        bitisSaati: String(r['end_time']),
+      }))
+    );
   });
 
   router.post('/hr/leaves', requirePermission('ik:manage'), (req, res) => {

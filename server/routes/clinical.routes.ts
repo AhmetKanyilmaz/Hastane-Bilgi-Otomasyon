@@ -19,15 +19,41 @@ function isPatientOnlyUser(auth: AuthContext): boolean {
   return auth.roles.includes('hasta') && !auth.permissions.includes('hasta:read');
 }
 
+function hasBroadReceptionAccess(auth: AuthContext): boolean {
+  return auth.roles.includes('sekreter') || auth.roles.includes('hemsire');
+}
+
+function isDoctorScopedUser(auth: AuthContext): boolean {
+  return auth.roles.includes('doktor') && !hasBroadReceptionAccess(auth);
+}
+
+function canReadClinicalNotes(auth: AuthContext): boolean {
+  return (
+    isPatientOnlyUser(auth) ||
+    auth.permissions.includes('muayene:write') ||
+    auth.roles.includes('hemsire')
+  );
+}
+
+/**
+ * Strict record-level patient access check:
+ * - Patient role: ONLY own patientId
+ * - Doctor role (without reception role): MUST have a linked doctorId AND patient must be assigned to that doctor
+ *   (a doctor account without a doctorId link NEVER gets broad access)
+ * - Reception / Nurse (sekreter / hemsire) with hasta:read: allowed
+ * - All others (admin, mali, lab, rad, ik, depo): denied
+ */
 function canAccessPatientRecord(hbysDb: HbysDatabase, auth: AuthContext, patientId: string): boolean {
   if (isPatientOnlyUser(auth)) {
-    return auth.patientId === patientId;
+    return Boolean(auth.patientId && auth.patientId === patientId);
   }
   if (!auth.permissions.includes('hasta:read')) {
     return false;
   }
-  // If user is strictly a doctor (no admin/sekreter/hemsire broad patient access), scope to assigned patients
-  if (auth.doctorId && !auth.roles.includes('sekreter') && !auth.roles.includes('hemsire')) {
+  if (isDoctorScopedUser(auth)) {
+    if (!auth.doctorId) {
+      return false;
+    }
     const assigned = hbysDb.db
       .prepare(
         `SELECT 1 FROM appointments WHERE patient_id = ? AND doctor_id = ?
@@ -38,7 +64,38 @@ function canAccessPatientRecord(hbysDb: HbysDatabase, auth: AuthContext, patient
       .get(patientId, auth.doctorId, patientId, auth.doctorId, patientId, auth.doctorId);
     return Boolean(assigned);
   }
-  return true;
+  if (hasBroadReceptionAccess(auth)) {
+    return true;
+  }
+  return false;
+}
+
+function serializePatientRow(p: Record<string, unknown>, includeClinicalFields: boolean): Record<string, unknown> {
+  const base: Record<string, unknown> = {
+    id: String(p['id']),
+    tcKimlikMasked: maskTcKimlik(String(p['tc_kimlik'])),
+    ad: String(p['first_name']),
+    soyad: String(p['last_name']),
+    dogumTarihi: String(p['birth_date']),
+    cinsiyet: String(p['gender']),
+    telefon: String(p['phone']),
+    email: p['email'] ? String(p['email']) : '',
+    adres: p['address'] ? String(p['address']) : '',
+    kanGrubu: p['blood_type'] ? String(p['blood_type']) : '',
+    sigortaTipi: String(p['insurance_type']),
+    sigortaSirketi: p['insurance_company'] ? String(p['insurance_company']) : undefined,
+    sigortaNo: p['insurance_no'] ? String(p['insurance_no']) : undefined,
+    aktif: Number(p['aktif']) === 1,
+    kayitTarihi: String(p['created_at']),
+  };
+
+  // Field-level data minimization: omit clinical notes/allergies/chronic conditions for non-clinical roles
+  if (includeClinicalFields) {
+    base['alerjiler'] = JSON.parse(String(p['allergies_json'] || '[]'));
+    base['kronikHastaliklar'] = JSON.parse(String(p['chronic_conditions_json'] || '[]'));
+    base['notlar'] = p['notes'] ? String(p['notes']) : '';
+  }
+  return base;
 }
 
 export function addBillableInvoiceItemTx(
@@ -72,7 +129,7 @@ export function addBillableInvoiceItemTx(
   const lineTotalKurus = qty * unitKurus;
   const now = new Date().toISOString();
 
-  let invoice = hbysDb.db
+  const invoice = hbysDb.db
     .prepare("SELECT * FROM invoices WHERE patient_id = ? AND status = 'Bekliyor' ORDER BY issued_at DESC LIMIT 1")
     .get(params.patientId);
 
@@ -158,7 +215,11 @@ export function createClinicalRouter(hbysDb: HbysDatabase): Router {
       }
       rows = hbysDb.db.prepare('SELECT * FROM patients WHERE id = ?').all(auth.patientId);
     } else if (auth.permissions.includes('hasta:read')) {
-      if (auth.doctorId && !auth.roles.includes('sekreter') && !auth.roles.includes('hemsire')) {
+      if (isDoctorScopedUser(auth)) {
+        if (!auth.doctorId) {
+          res.json([]);
+          return;
+        }
         rows = hbysDb.db
           .prepare(
             `SELECT DISTINCT p.* FROM patients p
@@ -170,38 +231,43 @@ export function createClinicalRouter(hbysDb: HbysDatabase): Router {
              ORDER BY p.created_at DESC`
           )
           .all(auth.doctorId, auth.doctorId, auth.doctorId);
-      } else {
+      } else if (hasBroadReceptionAccess(auth)) {
         rows = hbysDb.db.prepare('SELECT * FROM patients ORDER BY created_at DESC').all();
+      } else {
+        res.status(403).json({ error: 'Hasta kayıtlarına erişim yetkiniz bulunmamaktadır.' });
+        return;
       }
     } else {
       res.status(403).json({ error: 'Hasta kayıtlarına erişim yetkiniz bulunmamaktadır.' });
       return;
     }
 
-    res.json(
-      rows.map((p) => ({
-        id: String(p['id']),
-        tcKimlikMasked: maskTcKimlik(String(p['tc_kimlik'])),
-        ad: String(p['first_name']),
-        soyad: String(p['last_name']),
-        dogumTarihi: String(p['birth_date']),
-        cinsiyet: String(p['gender']),
-        telefon: String(p['phone']),
-        email: p['email'] ? String(p['email']) : '',
-        adres: p['address'] ? String(p['address']) : '',
-        kanGrubu: p['blood_type'] ? String(p['blood_type']) : '',
-        sigortaTipi: String(p['insurance_type']),
-        sigortaSirketi: p['insurance_company'] ? String(p['insurance_company']) : undefined,
-        sigortaNo: p['insurance_no'] ? String(p['insurance_no']) : undefined,
-        alerjiler: JSON.parse(String(p['allergies_json'] || '[]')),
-        kronikHastaliklar: JSON.parse(String(p['chronic_conditions_json'] || '[]')),
-        aktif: Number(p['aktif']) === 1,
-        kayitTarihi: String(p['created_at']),
-      }))
-    );
+    const includeClinical = canReadClinicalNotes(auth);
+    res.json(rows.map((p) => serializePatientRow(p, includeClinical)));
+  });
+
+  router.get('/patients/:id', requireAuth, (req, res) => {
+    const auth = req.auth!;
+    const id = String(req.params['id']);
+    if (!canAccessPatientRecord(hbysDb, auth, id)) {
+      res.status(403).json({ error: 'Bu hasta kaydına erişim yetkiniz bulunmamaktadır.' });
+      return;
+    }
+    const row = hbysDb.db.prepare('SELECT * FROM patients WHERE id = ?').get(id);
+    if (!row) {
+      res.status(404).json({ error: 'Hasta bulunamadı.' });
+      return;
+    }
+    res.json(serializePatientRow(row, canReadClinicalNotes(auth)));
   });
 
   router.post('/patients', requirePermission('hasta:write'), (req, res) => {
+    const auth = req.auth!;
+    if (isDoctorScopedUser(auth) && !auth.doctorId) {
+      res.status(403).json({ error: 'Doktor profili eşleşmeden hasta kaydı oluşturulamaz.' });
+      return;
+    }
+
     const tcKimlik = String(req.body?.tcKimlik || '').trim();
     const ad = String(req.body?.ad || '').trim();
     const soyad = String(req.body?.soyad || '').trim();
@@ -252,14 +318,14 @@ export function createClinicalRouter(hbysDb: HbysDatabase): Router {
         req.body?.sigortaNo ? String(req.body.sigortaNo).trim() : null,
         JSON.stringify(Array.isArray(req.body?.alerjiler) ? req.body.alerjiler : []),
         JSON.stringify(Array.isArray(req.body?.kronikHastaliklar) ? req.body.kronikHastaliklar : []),
-        req.body?.notlar ? String(req.body.notlar).trim() : null,
+        canReadClinicalNotes(auth) && req.body?.notlar ? String(req.body.notlar).trim() : null,
         now,
         now
       );
 
     recordAudit(hbysDb, {
-      actorUserId: req.auth!.userId,
-      actorName: req.auth!.name,
+      actorUserId: auth.userId,
+      actorName: auth.name,
       action: 'PATIENT_CREATED',
       entityType: 'patient',
       entityId: id,
@@ -281,7 +347,23 @@ export function createClinicalRouter(hbysDb: HbysDatabase): Router {
   });
 
   router.patch('/patients/:id', requirePermission('hasta:write'), (req, res) => {
+    const auth = req.auth!;
     const id = String(req.params['id']);
+
+    // Enforce record-level authorization on PATCH as well as GET!
+    if (!canAccessPatientRecord(hbysDb, auth, id)) {
+      recordAudit(hbysDb, {
+        actorUserId: auth.userId,
+        actorName: auth.name,
+        action: 'PATIENT_UPDATE_DENIED',
+        entityType: 'patient',
+        entityId: id,
+        status: 'Engellendi',
+      });
+      res.status(403).json({ error: 'Bu hasta kaydını güncelleme yetkiniz bulunmamaktadır.' });
+      return;
+    }
+
     const existing = hbysDb.db.prepare('SELECT * FROM patients WHERE id = ?').get(id);
     if (!existing) {
       res.status(404).json({ error: 'Hasta bulunamadı.' });
@@ -301,8 +383,8 @@ export function createClinicalRouter(hbysDb: HbysDatabase): Router {
       .run(ad, soyad, telefon, email, adres, aktif, now, id);
 
     recordAudit(hbysDb, {
-      actorUserId: req.auth!.userId,
-      actorName: req.auth!.name,
+      actorUserId: auth.userId,
+      actorName: auth.name,
       action: 'PATIENT_UPDATED',
       entityType: 'patient',
       entityId: id,
@@ -439,9 +521,16 @@ export function createClinicalRouter(hbysDb: HbysDatabase): Router {
       }
       sql += ' WHERE a.patient_id = ?';
       params.push(auth.patientId);
-    } else if (auth.doctorId && !auth.roles.includes('sekreter') && !auth.roles.includes('hemsire')) {
+    } else if (isDoctorScopedUser(auth)) {
+      if (!auth.doctorId) {
+        res.json([]);
+        return;
+      }
       sql += ' WHERE a.doctor_id = ?';
       params.push(auth.doctorId);
+    } else if (!hasBroadReceptionAccess(auth)) {
+      res.status(403).json({ error: 'Randevu listesine erişim yetkiniz yok.' });
+      return;
     }
     sql += ' ORDER BY a.appointment_date DESC, a.appointment_time ASC';
 
@@ -482,7 +571,12 @@ export function createClinicalRouter(hbysDb: HbysDatabase): Router {
       patientId = auth.patientId;
     }
 
-    const doctorId = String(req.body?.doktorId || '').trim();
+    const doctorId = String(req.body?.doktorId || (isDoctorScopedUser(auth) ? auth.doctorId || '' : '')).trim();
+    if (isDoctorScopedUser(auth) && (!auth.doctorId || doctorId !== auth.doctorId)) {
+      res.status(403).json({ error: 'Doktor yalnızca kendi adına randevu oluşturabilir.' });
+      return;
+    }
+
     const dateIso = String(req.body?.tarih || '').slice(0, 10);
     const timeStr = String(req.body?.saat || '').trim();
 
@@ -572,6 +666,36 @@ export function createClinicalRouter(hbysDb: HbysDatabase): Router {
     res.status(201).json({ id, hastaId: patientId, doktorId: doctorId, tarih: dateIso, saat: timeStr, durum: 'Bekliyor' });
   });
 
+  router.patch('/appointments/:id', requirePermission('randevu:manage'), (req, res) => {
+    const auth = req.auth!;
+    const id = String(req.params['id']);
+    const existing = hbysDb.db.prepare('SELECT * FROM appointments WHERE id = ?').get(id);
+    if (!existing) {
+      res.status(404).json({ error: 'Randevu bulunamadı.' });
+      return;
+    }
+    if (isPatientOnlyUser(auth) && String(existing['patient_id']) !== auth.patientId) {
+      res.status(403).json({ error: 'Başka bir hastanın randevusunu güncelleyemezsiniz.' });
+      return;
+    }
+    if (isDoctorScopedUser(auth) && (!auth.doctorId || String(existing['doctor_id']) !== auth.doctorId)) {
+      res.status(403).json({ error: 'Başka bir doktora ait randevuyu güncelleyemezsiniz.' });
+      return;
+    }
+
+    const nextStatus = req.body?.durum ? String(req.body.durum).trim() : String(existing['status']);
+    if (!['Bekliyor', 'Geldi', 'Devam Ediyor', 'Tamamlandı', 'İptal', 'Gelmedi'].includes(nextStatus)) {
+      res.status(400).json({ error: 'Geçersiz randevu durumu.' });
+      return;
+    }
+    const nextNotes = req.body?.notlar !== undefined ? String(req.body.notlar) : (existing['notes'] as string | null);
+    hbysDb.db
+      .prepare('UPDATE appointments SET status = ?, notes = ?, updated_at = ? WHERE id = ?')
+      .run(nextStatus, nextNotes, new Date().toISOString(), id);
+
+    res.json({ id, durum: nextStatus, notlar: nextNotes });
+  });
+
   router.post('/appointments/:id/cancel', requirePermission('randevu:manage'), (req, res) => {
     const auth = req.auth!;
     const id = String(req.params['id']);
@@ -582,6 +706,10 @@ export function createClinicalRouter(hbysDb: HbysDatabase): Router {
     }
     if (isPatientOnlyUser(auth) && String(existing['patient_id']) !== auth.patientId) {
       res.status(403).json({ error: 'Başka bir hastanın randevusunu iptal edemezsiniz.' });
+      return;
+    }
+    if (isDoctorScopedUser(auth) && (!auth.doctorId || String(existing['doctor_id']) !== auth.doctorId)) {
+      res.status(403).json({ error: 'Başka bir doktora ait randevuyu iptal edemezsiniz.' });
       return;
     }
     if (String(existing['status']) === 'Tamamlandı') {
@@ -606,14 +734,14 @@ export function createClinicalRouter(hbysDb: HbysDatabase): Router {
     res.json({ ok: true, id, durum: 'İptal' });
   });
 
-  // --- Examinations (Clinical Notes isolated from Financial/Admin staff!) ---
+  // --- Examinations (Clinical Notes strictly isolated) ---
 
   router.get('/patients/:id/examinations', requireAuth, (req, res) => {
     const auth = req.auth!;
     const patientId = String(req.params['id']);
 
-    // Financial staff or system admin without clinical permission cannot read clinical notes
-    if (!isPatientOnlyUser(auth) && !auth.permissions.includes('muayene:write') && !auth.permissions.includes('hasta:read')) {
+    // Only patient (self), assigned doctor (muayene:write), or nurse can read examinations; sekreter/mali/admin denied!
+    if (!canReadClinicalNotes(auth)) {
       res.status(403).json({ error: 'Klinik muayene kayıtlarına erişim yetkiniz bulunmamaktadır.' });
       return;
     }
@@ -652,27 +780,36 @@ export function createClinicalRouter(hbysDb: HbysDatabase): Router {
 
   router.post('/examinations', requirePermission('muayene:write'), (req, res) => {
     const auth = req.auth!;
-    const patientId = String(req.body?.hastaId || '').trim();
-    const appointmentId = req.body?.randevuId ? String(req.body.randevuId).trim() : null;
-    const doctorId = auth.doctorId || String(req.body?.doktorId || '').trim();
-    const complaint = String(req.body?.sikayet || '').trim();
-
-    if (!patientId || !doctorId || !complaint) {
-      res.status(400).json({ error: 'Geçerli hastaId, doktorId ve şikayet zorunludur (varsayılan fallback kullanılmaz).' });
+    if (!auth.doctorId) {
+      res.status(403).json({ error: 'Doktor profili eşleşmeden muayene kaydedilemez.' });
       return;
     }
 
-    const patient = hbysDb.db.prepare('SELECT id FROM patients WHERE id = ?').get(patientId);
+    const patientId = String(req.body?.hastaId || '').trim();
+    const appointmentId = req.body?.randevuId ? String(req.body.randevuId).trim() : null;
+    const doctorId = auth.doctorId;
+    const complaint = String(req.body?.sikayet || '').trim();
+
+    if (!patientId || !complaint) {
+      res.status(400).json({ error: 'Geçerli hastaId ve şikayet zorunludur.' });
+      return;
+    }
+
+    if (!canAccessPatientRecord(hbysDb, auth, patientId)) {
+      res.status(403).json({ error: 'Yalnızca yetkili olduğunuz hastalar için muayene kaydedebilirsiniz.' });
+      return;
+    }
+
     const doctor = hbysDb.db.prepare('SELECT id, department_id FROM doctors WHERE id = ?').get(doctorId);
-    if (!patient || !doctor) {
-      res.status(400).json({ error: 'Hasta veya doktor kaydı bulunamadı.' });
+    if (!doctor) {
+      res.status(400).json({ error: 'Doktor kaydı bulunamadı.' });
       return;
     }
 
     if (appointmentId) {
-      const appt = hbysDb.db.prepare('SELECT id, patient_id FROM appointments WHERE id = ?').get(appointmentId);
-      if (!appt || String(appt['patient_id']) !== patientId) {
-        res.status(400).json({ error: 'Randevu kaydı belirtilen hasta ile eşleşmiyor.' });
+      const appt = hbysDb.db.prepare('SELECT id, patient_id, doctor_id FROM appointments WHERE id = ?').get(appointmentId);
+      if (!appt || String(appt['patient_id']) !== patientId || String(appt['doctor_id']) !== doctorId) {
+        res.status(403).json({ error: 'Randevu kaydı belirtilen hasta veya doktor ile eşleşmiyor.' });
         return;
       }
     }
@@ -756,8 +893,8 @@ export function createClinicalRouter(hbysDb: HbysDatabase): Router {
       return;
     }
 
-    if (!hbysDb.db.prepare('SELECT id FROM patients WHERE id = ?').get(patientId)) {
-      res.status(400).json({ error: 'Geçersiz hasta ID.' });
+    if (!canAccessPatientRecord(hbysDb, auth, patientId)) {
+      res.status(403).json({ error: 'Bu hasta için tetkik istemi oluşturma yetkiniz bulunmamaktadır.' });
       return;
     }
     if (!hbysDb.db.prepare('SELECT id FROM doctors WHERE id = ?').get(doctorId)) {
@@ -772,7 +909,6 @@ export function createClinicalRouter(hbysDb: HbysDatabase): Router {
       }
     }
 
-    // Check idempotency key for accidental duplicate submission
     if (idempotencyKey) {
       const existing = hbysDb.db.prepare('SELECT * FROM clinical_orders WHERE idempotency_key = ?').get(idempotencyKey);
       if (existing) {
@@ -828,34 +964,66 @@ export function createClinicalRouter(hbysDb: HbysDatabase): Router {
     });
   });
 
-  // --- Lab Queue, Results & Approval (Strict State Machine + Separation from Radiology) ---
+  // --- Lab Queue, Results & Approval (Strictly scoped by duty & doctor assignment) ---
 
-  router.get('/lab/orders', requirePermission('lab:process', 'istem:create'), (_req, res) => {
-    const rows = hbysDb.db
-      .prepare(
-        `SELECT o.*, p.first_name, p.last_name, p.tc_kimlik, r.id as result_id, r.status as result_status, r.results_json
-         FROM clinical_orders o
-         JOIN patients p ON p.id = o.patient_id
-         LEFT JOIN lab_results r ON r.order_id = o.id
-         WHERE o.order_type = 'Laboratuvar'
-         ORDER BY o.requested_at DESC`
-      )
-      .all();
+  router.get('/lab/orders', requireAuth, (req, res) => {
+    const auth = req.auth!;
+    const isLabStaff = auth.permissions.includes('lab:process') || auth.permissions.includes('lab:approve');
+    const isDoctorWithProfile = auth.roles.includes('doktor') && Boolean(auth.doctorId);
+
+    // istem:create alone (e.g., nurse) or doctor without doctorId CANNOT list arbitrary patients' lab orders!
+    if (!isLabStaff && !isDoctorWithProfile) {
+      res.status(403).json({ error: 'Laboratuvar istem kuyruğuna erişim yetkiniz bulunmamaktadır.' });
+      return;
+    }
+
+    const rows = isLabStaff
+      ? hbysDb.db
+          .prepare(
+            `SELECT o.*, p.first_name, p.last_name, p.tc_kimlik, r.id as result_id, r.status as result_status, r.results_json, r.doctor_comment, r.entered_by_name
+             FROM clinical_orders o
+             JOIN patients p ON p.id = o.patient_id
+             LEFT JOIN lab_results r ON r.order_id = o.id
+             WHERE o.order_type = 'Laboratuvar'
+             ORDER BY o.requested_at DESC`
+          )
+          .all()
+      : hbysDb.db
+          .prepare(
+            `SELECT o.*, p.first_name, p.last_name, p.tc_kimlik, r.id as result_id, r.status as result_status, r.results_json, r.doctor_comment, r.entered_by_name
+             FROM clinical_orders o
+             JOIN patients p ON p.id = o.patient_id
+             LEFT JOIN lab_results r ON r.order_id = o.id
+             WHERE o.order_type = 'Laboratuvar' AND o.doctor_id = ?
+             ORDER BY o.requested_at DESC`
+          )
+          .all(auth.doctorId);
+
     res.json(
-      rows.map((r) => ({
-        id: String(r['id']),
-        hastaId: String(r['patient_id']),
-        hastaAdi: `${String(r['first_name'])} ${String(r['last_name'])}`,
-        hastaTcMasked: maskTcKimlik(String(r['tc_kimlik'])),
-        muayeneId: r['examination_id'] ? String(r['examination_id']) : null,
-        testAdi: String(r['test_name']),
-        kategori: String(r['category']),
-        durum: String(r['status']),
-        barkod: r['barcode'] ? String(r['barcode']) : null,
-        resultId: r['result_id'] ? String(r['result_id']) : null,
-        resultStatus: r['result_status'] ? String(r['result_status']) : null,
-        sonuclar: r['results_json'] ? JSON.parse(String(r['results_json'])) : [],
-      }))
+      rows.map((r) => {
+        const resultStatus = r['result_status'] ? String(r['result_status']) : null;
+        // Non-lab staff (doctors) can ONLY see approved result values, never unapproved drafts
+        const canSeeResultValues = isLabStaff || resultStatus === 'Onaylandı';
+        return {
+          id: String(r['id']),
+          hastaId: String(r['patient_id']),
+          hastaAdi: `${String(r['first_name'])} ${String(r['last_name'])}`,
+          hastaTcMasked: maskTcKimlik(String(r['tc_kimlik'])),
+          muayeneId: r['examination_id'] ? String(r['examination_id']) : null,
+          testAdi: String(r['test_name']),
+          kategori: String(r['category']),
+          departman: String(r['department_name']),
+          oncelik: String(r['priority']),
+          durum: String(r['status']),
+          barkod: r['barcode'] ? String(r['barcode']) : null,
+          istenmeTarihi: String(r['requested_at']),
+          resultId: r['result_id'] ? String(r['result_id']) : null,
+          resultStatus,
+          laborant: r['entered_by_name'] ? String(r['entered_by_name']) : null,
+          doktorYorumu: canSeeResultValues && r['doctor_comment'] ? String(r['doctor_comment']) : null,
+          sonuclar: canSeeResultValues && r['results_json'] ? JSON.parse(String(r['results_json'])) : [],
+        };
+      })
     );
   });
 
@@ -872,7 +1040,6 @@ export function createClinicalRouter(hbysDb: HbysDatabase): Router {
 
     const current = String(order['status']);
     const allowed = LAB_STATE_TRANSITIONS[current] ?? [];
-    // Cannot jump to Onaylandı or Sonuç Girildi via status patch without actual result/approval endpoint
     if (!allowed.includes(nextStatus) || nextStatus === 'Onaylandı' || nextStatus === 'Sonuç Girildi') {
       res.status(409).json({ error: `Geçersiz durum geçişi: ${current} -> ${nextStatus}` });
       return;
@@ -903,7 +1070,7 @@ export function createClinicalRouter(hbysDb: HbysDatabase): Router {
 
     const currentStatus = String(order['status']);
     if (currentStatus === 'Onaylandı' || currentStatus === 'İptal') {
-      res.status(409).json({ error: 'Onaylanmış veya iptal edilmiş kayıt doğrudan değiştirilemez; revizyon akışı kullanılmalıdır.' });
+      res.status(409).json({ error: 'Onaylanmış veya iptal edilmiş kayıt doğrudan değiştirilemez.' });
       return;
     }
 
@@ -1001,37 +1168,67 @@ export function createClinicalRouter(hbysDb: HbysDatabase): Router {
     res.json({ ok: true, id: resultId, durum: 'Onaylandı' });
   });
 
-  // --- Radiology Orders, Reports & Approval ---
+  // --- Radiology Orders, Reports & Approval (Strictly scoped by duty & doctor assignment) ---
 
-  router.get('/radiology/orders', requirePermission('radyoloji:process', 'istem:create'), (_req, res) => {
-    const rows = hbysDb.db
-      .prepare(
-        `SELECT o.*, p.first_name, p.last_name, p.tc_kimlik, r.id as report_id, r.findings, r.impression, r.approval_status
-         FROM clinical_orders o
-         JOIN patients p ON p.id = o.patient_id
-         LEFT JOIN radiology_reports r ON r.order_id = o.id
-         WHERE o.order_type = 'Radyoloji'
-         ORDER BY o.requested_at DESC`
-      )
-      .all();
+  router.get('/radiology/orders', requireAuth, (req, res) => {
+    const auth = req.auth!;
+    const isRadStaff = auth.permissions.includes('radyoloji:process') || auth.permissions.includes('radyoloji:approve');
+    const isDoctorWithProfile = auth.roles.includes('doktor') && Boolean(auth.doctorId);
+
+    if (!isRadStaff && !isDoctorWithProfile) {
+      res.status(403).json({ error: 'Radyoloji istem kuyruğuna erişim yetkiniz bulunmamaktadır.' });
+      return;
+    }
+
+    const rows = isRadStaff
+      ? hbysDb.db
+          .prepare(
+            `SELECT o.*, p.first_name, p.last_name, p.tc_kimlik, r.id as report_id, r.findings, r.impression, r.approval_status, r.approved_at, r.entered_by_name
+             FROM clinical_orders o
+             JOIN patients p ON p.id = o.patient_id
+             LEFT JOIN radiology_reports r ON r.order_id = o.id
+             WHERE o.order_type = 'Radyoloji'
+             ORDER BY o.requested_at DESC`
+          )
+          .all()
+      : hbysDb.db
+          .prepare(
+            `SELECT o.*, p.first_name, p.last_name, p.tc_kimlik, r.id as report_id, r.findings, r.impression, r.approval_status, r.approved_at, r.entered_by_name
+             FROM clinical_orders o
+             JOIN patients p ON p.id = o.patient_id
+             LEFT JOIN radiology_reports r ON r.order_id = o.id
+             WHERE o.order_type = 'Radyoloji' AND o.doctor_id = ?
+             ORDER BY o.requested_at DESC`
+          )
+          .all(auth.doctorId);
 
     res.json(
-      rows.map((r) => ({
-        id: String(r['id']),
-        hastaId: String(r['patient_id']),
-        hastaAdi: `${String(r['first_name'])} ${String(r['last_name'])}`,
-        hastaTcMasked: maskTcKimlik(String(r['tc_kimlik'])),
-        tetkikAdi: String(r['test_name']),
-        durum: String(r['status']),
-        rapor: r['report_id']
-          ? {
-              id: String(r['report_id']),
-              bulgu: String(r['findings']),
-              sonuc: String(r['impression']),
-              onayDurum: String(r['approval_status']),
-            }
-          : null,
-      }))
+      rows.map((r) => {
+        const approvalStatus = r['approval_status'] ? String(r['approval_status']) : null;
+        // Non-radiology staff (doctors) can ONLY see approved reports, never unapproved drafts
+        const canSeeReport = Boolean(r['report_id']) && (isRadStaff || approvalStatus === 'Onaylandı');
+        return {
+          id: String(r['id']),
+          hastaId: String(r['patient_id']),
+          hastaAdi: `${String(r['first_name'])} ${String(r['last_name'])}`,
+          hastaTcMasked: maskTcKimlik(String(r['tc_kimlik'])),
+          departman: String(r['department_name']),
+          tetkikAdi: String(r['test_name']),
+          oncelik: String(r['priority']),
+          durum: String(r['status']),
+          istekTarihi: String(r['requested_at']),
+          rapor: canSeeReport
+            ? {
+                id: String(r['report_id']),
+                bulgu: String(r['findings']),
+                sonuc: String(r['impression']),
+                onayDurum: approvalStatus,
+                onayTarihi: r['approved_at'] ? String(r['approved_at']) : undefined,
+                raporlayan: r['entered_by_name'] ? String(r['entered_by_name']) : undefined,
+              }
+            : null,
+        };
+      })
     );
   });
 
@@ -1180,10 +1377,14 @@ export function createClinicalRouter(hbysDb: HbysDatabase): Router {
     res.json({ ok: true, orderId, durum: 'Rapor Tamamlandı' });
   });
 
-  // Approved clinical results for doctor/patient view (isolated per patient!)
+  // Approved clinical results for doctor/patient view (isolated per patient, blocked for sekreter/mali/admin!)
   router.get('/patients/:id/results', requireAuth, (req, res) => {
     const auth = req.auth!;
     const patientId = String(req.params['id']);
+    if (!canReadClinicalNotes(auth)) {
+      res.status(403).json({ error: 'Klinik tetkik sonuçlarına erişim yetkiniz bulunmamaktadır.' });
+      return;
+    }
     if (!canAccessPatientRecord(hbysDb, auth, patientId)) {
       res.status(403).json({ error: 'Bu hastanın tetkik sonuçlarına erişim yetkiniz yok.' });
       return;

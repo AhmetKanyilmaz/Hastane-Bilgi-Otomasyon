@@ -1,6 +1,6 @@
 import { HbysDatabase, hashPassword } from './database.js';
 
-const ALL_PERMISSIONS: Array<{ key: string; label: string }> = [
+export const ALL_PERMISSIONS: Array<{ key: string; label: string }> = [
   { key: 'hasta:read', label: 'Hasta Görüntüleme' },
   { key: 'hasta:write', label: 'Hasta Kayıt/Güncelleme' },
   { key: 'randevu:manage', label: 'Randevu Yönetimi' },
@@ -18,7 +18,7 @@ const ALL_PERMISSIONS: Array<{ key: string; label: string }> = [
   { key: 'admin:manage', label: 'Sistem Yönetimi' },
 ];
 
-const BUILT_IN_ROLES: Array<{ id: string; label: string; defaultRoute: string; permissions: string[] }> = [
+export const BUILT_IN_ROLES: Array<{ id: string; label: string; defaultRoute: string; permissions: string[] }> = [
   {
     id: 'admin',
     label: 'Sistem Yöneticisi',
@@ -95,6 +95,7 @@ const BUILT_IN_ROLES: Array<{ id: string; label: string; defaultRoute: string; p
 
 const SEED_USERS = [
   { id: 'usr_dr_ahmet', name: 'Dr. Ahmet Yılmaz', email: 'dr.ahmet@hastane.com', role: 'doktor', department: 'Dahiliye', specialization: 'İç Hastalıkları' },
+  { id: 'usr_dr_fatma', name: 'Doç. Dr. Fatma Demir', email: 'dr.fatma@hastane.com', role: 'doktor', department: 'Kardiyoloji', specialization: 'Kardiyoloji' },
   { id: 'usr_lab_ayse', name: 'Ayşe Kaya', email: 'ayse.kaya@hastane.com', role: 'laborant', department: 'Laboratuvar' },
   { id: 'usr_mali_mehmet', name: 'Mehmet Demir', email: 'mehmet.demir@hastane.com', role: 'mali_personel', department: 'Mali İşler' },
   { id: 'usr_admin', name: 'Admin User', email: 'admin@hastane.com', role: 'admin', department: 'Bilgi İşlem' },
@@ -108,32 +109,23 @@ const SEED_USERS = [
   { id: 'usr_depo_burak', name: 'Burak Koç', email: 'burak.koc@hastane.com', role: 'depo_sorumlusu', department: 'Merkez Depo' },
 ];
 
+const FORBIDDEN_DEV_PASSWORDS = new Set(['123456', 'HbysDemo!2026', 'admin', 'password', 'REPLACE_BEFORE_LOCAL_SEED']);
+
 function todayIsoDate(): string {
-  const formatter = new Intl.DateTimeFormat('en-CA', {
+  return new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Europe/Istanbul',
     year: 'numeric',
     month: '2-digit',
     day: '2-digit',
-  });
-  return formatter.format(new Date());
+  }).format(new Date());
 }
 
-export function seedDatabase(hbysDb: HbysDatabase, seedPassword?: string): void {
-  const existingUsers = hbysDb.db.prepare('SELECT COUNT(*) as cnt FROM users').get();
-  if (existingUsers && Number(existingUsers['cnt']) > 0) {
-    return;
-  }
-
-  const resolvedPassword =
-    seedPassword ||
-    (process.env['SEED_USER_PASSWORD'] && !process.env['SEED_USER_PASSWORD'].includes('REPLACE_')
-      ? process.env['SEED_USER_PASSWORD']
-      : 'HbysDemo!2026');
-
+/**
+ * Seeds only the structural RBAC catalog (permissions, 12 built-in roles, departments, service catalog).
+ * Safe in ALL environments including production — creates ZERO user accounts or demo records.
+ */
+export function seedBaseCatalog(hbysDb: HbysDatabase): void {
   const now = new Date().toISOString();
-  const today = todayIsoDate();
-  const passwordHash = hashPassword(resolvedPassword);
-
   hbysDb.withTransaction(() => {
     const insertPerm = hbysDb.db.prepare('INSERT OR IGNORE INTO permissions (key, label) VALUES (?, ?)');
     for (const p of ALL_PERMISSIONS) {
@@ -153,6 +145,112 @@ export function seedDatabase(hbysDb: HbysDatabase, seedPassword?: string): void 
       }
     }
 
+    const departments = [
+      { id: 'dept_dah', code: 'DAH', name: 'Dahiliye', desc: 'İç hastalıkları polikliniği', cat: 'Dahili Tıp', color: '#0f4c81' },
+      { id: 'dept_kar', code: 'KAR', name: 'Kardiyoloji', desc: 'Kalp ve damar hastalıkları', cat: 'Dahili Tıp', color: '#0ea5a4' },
+      { id: 'dept_ort', code: 'ORT', name: 'Ortopedi', desc: 'Ortopedi ve travmatoloji', cat: 'Cerrahi', color: '#1d4ed8' },
+      { id: 'dept_nor', code: 'NOR', name: 'Nöroloji', desc: 'Sinir sistemi hastalıkları', cat: 'Dahili Tıp', color: '#0284c7' },
+      { id: 'dept_ped', code: 'PED', name: 'Pediatri', desc: 'Çocuk sağlığı ve hastalıkları', cat: 'Çocuk Sağlığı', color: '#0891b2' },
+    ];
+    const insertDept = hbysDb.db.prepare(
+      'INSERT OR IGNORE INTO departments (id, code, name, description, category, color, aktif) VALUES (?, ?, ?, ?, ?, ?, 1)'
+    );
+    for (const d of departments) {
+      insertDept.run(d.id, d.code, d.name, d.desc, d.cat, d.color);
+    }
+
+    const catalog = [
+      { code: 'MUY001', name: 'Poliklinik Muayenesi', cat: 'Muayene', price: 25000 },
+      { code: 'MUY002', name: 'Kardiyoloji Muayenesi', cat: 'Muayene', price: 32000 },
+      { code: 'LAB001', name: 'Tam Kan Sayımı', cat: 'Test', price: 12000 },
+      { code: 'LAB002', name: 'Biyokimya Paneli', cat: 'Test', price: 18500 },
+      { code: 'LAB003', name: 'HbA1c', cat: 'Test', price: 14000 },
+      { code: 'RAD001', name: 'Akciğer Grafisi', cat: 'Test', price: 22000 },
+      { code: 'RAD002', name: 'Toraks BT', cat: 'Test', price: 65000 },
+      { code: 'RAD003', name: 'Kalp MR', cat: 'Test', price: 120000 },
+    ];
+    const insertCat = hbysDb.db.prepare(
+      'INSERT OR IGNORE INTO service_catalog (code, name, category, unit_price_kurus, aktif) VALUES (?, ?, ?, ?, 1)'
+    );
+    for (const c of catalog) {
+      insertCat.run(c.code, c.name, c.cat, c.price);
+    }
+  });
+}
+
+/**
+ * Creates an initial administrator account via explicit bootstrap configuration (safe for production).
+ * Rejects weak or default development passwords.
+ */
+export function bootstrapAdminUser(
+  hbysDb: HbysDatabase,
+  params: { name: string; email: string; password: string; department?: string }
+): { id: string; email: string } {
+  const name = params.name.trim();
+  const email = params.email.trim().toLowerCase();
+  const password = params.password;
+
+  if (!name || !email || !email.includes('@')) {
+    throw new Error('Geçerli yönetici adı ve e-posta adresi zorunludur.');
+  }
+  if (!password || password.length < 12 || FORBIDDEN_DEV_PASSWORDS.has(password)) {
+    throw new Error(
+      'Yönetici parolası en az 12 karakter olmalı ve varsayılan geliştirme parolaları kullanılamaz.'
+    );
+  }
+
+  seedBaseCatalog(hbysDb);
+
+  const existing = hbysDb.db.prepare('SELECT id FROM users WHERE email = ?').get(email);
+  if (existing) {
+    throw new Error(`Bu e-posta adresi zaten kayıtlı: ${email}`);
+  }
+
+  const now = new Date().toISOString();
+  const id = `usr_admin_${Date.now().toString(36)}`;
+  const pwHash = hashPassword(password);
+
+  hbysDb.withTransaction(() => {
+    hbysDb.db
+      .prepare(
+        `INSERT INTO users (id, name, email, password_hash, primary_role, department, aktif, created_at, updated_at)
+         VALUES (?, ?, ?, ?, 'admin', ?, 1, ?, ?)`
+      )
+      .run(id, name, email, pwHash, (params.department || 'Bilgi İşlem').trim(), now, now);
+    hbysDb.db.prepare("INSERT INTO user_roles (user_id, role_id) VALUES (?, 'admin')").run(id);
+  });
+
+  return { id, email };
+}
+
+/**
+ * Seeds synthetic demo users and clinical/operational records.
+ * Strictly blocked in production (NODE_ENV === 'production').
+ */
+export function seedDemoDatabase(
+  hbysDb: HbysDatabase,
+  options: { isProduction: boolean; seedPassword?: string }
+): void {
+  if (options.isProduction) {
+    throw new Error('FATAL: Demo user seeding is strictly forbidden in production.');
+  }
+
+  seedBaseCatalog(hbysDb);
+
+  const existingUsers = hbysDb.db.prepare('SELECT COUNT(*) as cnt FROM users').get();
+  if (existingUsers && Number(existingUsers['cnt']) > 0) {
+    return;
+  }
+
+  const envPw = (process.env['SEED_USER_PASSWORD'] || '').trim();
+  const resolvedPassword =
+    options.seedPassword || (envPw && !envPw.includes('REPLACE_') ? envPw : 'HbysDemo!2026');
+
+  const now = new Date().toISOString();
+  const today = todayIsoDate();
+  const passwordHash = hashPassword(resolvedPassword);
+
+  hbysDb.withTransaction(() => {
     const insertUser = hbysDb.db.prepare(
       `INSERT INTO users (id, name, email, password_hash, primary_role, department, specialization, aktif, created_at, updated_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`
@@ -163,22 +261,6 @@ export function seedDatabase(hbysDb: HbysDatabase, seedPassword?: string): void 
       insertUserRole.run(u.id, u.role);
     }
 
-    // Departments
-    const departments = [
-      { id: 'dept_dah', code: 'DAH', name: 'Dahiliye', desc: 'İç hastalıkları polikliniği', cat: 'Dahili Tıp', color: '#0f4c81' },
-      { id: 'dept_kar', code: 'KAR', name: 'Kardiyoloji', desc: 'Kalp ve damar hastalıkları', cat: 'Dahili Tıp', color: '#0ea5a4' },
-      { id: 'dept_ort', code: 'ORT', name: 'Ortopedi', desc: 'Ortopedi ve travmatoloji', cat: 'Cerrahi', color: '#1d4ed8' },
-      { id: 'dept_nor', code: 'NOR', name: 'Nöroloji', desc: 'Sinir sistemi hastalıkları', cat: 'Dahili Tıp', color: '#0284c7' },
-      { id: 'dept_ped', code: 'PED', name: 'Pediatri', desc: 'Çocuk sağlığı ve hastalıkları', cat: 'Çocuk Sağlığı', color: '#0891b2' },
-    ];
-    const insertDept = hbysDb.db.prepare(
-      'INSERT INTO departments (id, code, name, description, category, color, aktif) VALUES (?, ?, ?, ?, ?, ?, 1)'
-    );
-    for (const d of departments) {
-      insertDept.run(d.id, d.code, d.name, d.desc, d.cat, d.color);
-    }
-
-    // Doctors (weekday + Saturday morning working hours)
     const defaultHours = JSON.stringify([
       { gun: 'Pazartesi', baslangic: '09:00', bitis: '17:00', aktif: true },
       { gun: 'Salı', baslangic: '09:00', bitis: '17:00', aktif: true },
@@ -189,7 +271,7 @@ export function seedDatabase(hbysDb: HbysDatabase, seedPassword?: string): void 
     ]);
     const doctors = [
       { id: 'doc_ahmet', userId: 'usr_dr_ahmet', deptId: 'dept_dah', title: 'Uzm. Dr.', first: 'Ahmet', last: 'Yılmaz', spec: 'İç Hastalıkları', email: 'dr.ahmet@hastane.com', phone: '0532 100 0001', exp: 14 },
-      { id: 'doc_fatma', userId: null, deptId: 'dept_kar', title: 'Doç. Dr.', first: 'Fatma', last: 'Demir', spec: 'Kardiyoloji', email: 'dr.fatma@hastane.com', phone: '0532 100 0002', exp: 12 },
+      { id: 'doc_fatma', userId: 'usr_dr_fatma', deptId: 'dept_kar', title: 'Doç. Dr.', first: 'Fatma', last: 'Demir', spec: 'Kardiyoloji', email: 'dr.fatma@hastane.com', phone: '0532 100 0002', exp: 12 },
       { id: 'doc_mehmet', userId: null, deptId: 'dept_ort', title: 'Prof. Dr.', first: 'Mehmet', last: 'Özkan', spec: 'Ortopedi', email: 'dr.mehmet@hastane.com', phone: '0532 100 0003', exp: 18 },
       { id: 'doc_elif', userId: null, deptId: 'dept_nor', title: 'Uzm. Dr.', first: 'Elif', last: 'Arslan', spec: 'Nöroloji', email: 'dr.elif@hastane.com', phone: '0532 100 0004', exp: 9 },
     ];
@@ -201,7 +283,6 @@ export function seedDatabase(hbysDb: HbysDatabase, seedPassword?: string): void 
       insertDoc.run(d.id, d.userId, d.deptId, d.title, d.first, d.last, d.spec, d.phone, d.email, d.exp, defaultHours);
     }
 
-    // Synthetic Patients (valid synthetic 11-digit checksums)
     const patients = [
       {
         id: 'pat_deniz',
@@ -272,7 +353,6 @@ export function seedDatabase(hbysDb: HbysDatabase, seedPassword?: string): void 
       );
     }
 
-    // Appointments
     const insertAppt = hbysDb.db.prepare(
       `INSERT INTO appointments (id, patient_id, doctor_id, department_id, appointment_date, appointment_time, status, appointment_type, priority, room, complaint, created_at, updated_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
@@ -281,7 +361,6 @@ export function seedDatabase(hbysDb: HbysDatabase, seedPassword?: string): void 
     insertAppt.run('apt_2', 'pat_kerem', 'doc_ahmet', 'dept_dah', today, '09:30', 'Bekliyor', 'İlk Muayene', 'Normal', '101', 'Kan şekeri takibi', now, now);
     insertAppt.run('apt_3', 'pat_seda', 'doc_fatma', 'dept_kar', today, '10:00', 'Tamamlandı', 'Kontrol', 'Normal', '202', 'Kardiyoloji kontrolü', now, now);
 
-    // Examinations
     const insertExam = hbysDb.db.prepare(
       `INSERT INTO examinations (id, appointment_id, patient_id, doctor_id, department_id, exam_date, complaint, physical_exam, diagnoses_json, treatment, medications_json, notes, status, created_at, updated_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Tamamlandı', ?, ?)`
@@ -292,7 +371,6 @@ export function seedDatabase(hbysDb: HbysDatabase, seedPassword?: string): void 
       'Yaşam tarzı önerileri', '[]', 'Sentetik geçmiş muayene kaydı', now, now
     );
 
-    // Clinical Orders + Approved Lab Result (for pat_deniz)
     const insertOrder = hbysDb.db.prepare(
       `INSERT INTO clinical_orders (id, examination_id, patient_id, doctor_id, department_name, order_type, category, test_name, priority, status, barcode, doctor_note, requested_at, updated_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
@@ -323,25 +401,6 @@ export function seedDatabase(hbysDb: HbysDatabase, seedPassword?: string): void 
         now
       );
 
-    // Service Catalog (kuruş integers)
-    const catalog = [
-      { code: 'MUY001', name: 'Poliklinik Muayenesi', cat: 'Muayene', price: 25000 },
-      { code: 'MUY002', name: 'Kardiyoloji Muayenesi', cat: 'Muayene', price: 32000 },
-      { code: 'LAB001', name: 'Tam Kan Sayımı', cat: 'Test', price: 12000 },
-      { code: 'LAB002', name: 'Biyokimya Paneli', cat: 'Test', price: 18500 },
-      { code: 'LAB003', name: 'HbA1c', cat: 'Test', price: 14000 },
-      { code: 'RAD001', name: 'Akciğer Grafisi', cat: 'Test', price: 22000 },
-      { code: 'RAD002', name: 'Toraks BT', cat: 'Test', price: 65000 },
-      { code: 'RAD003', name: 'Kalp MR', cat: 'Test', price: 120000 },
-    ];
-    const insertCat = hbysDb.db.prepare(
-      'INSERT INTO service_catalog (code, name, category, unit_price_kurus, aktif) VALUES (?, ?, ?, ?, 1)'
-    );
-    for (const c of catalog) {
-      insertCat.run(c.code, c.name, c.cat, c.price);
-    }
-
-    // Invoices (kuruş integer math)
     hbysDb.db
       .prepare(
         `INSERT INTO invoices (id, invoice_no, patient_id, status, total_kurus, insurance_type, insurance_rate, insurance_share_kurus, patient_share_kurus, paid_kurus, remaining_kurus, issued_at, updated_at)
@@ -356,7 +415,6 @@ export function seedDatabase(hbysDb: HbysDatabase, seedPassword?: string): void 
     insertInvItem.run('invit_1', 'inv_1', 'seed:muayene:1', 'MUY001', 'Poliklinik Muayenesi', 'Muayene', 1, 25000, 25000, now);
     insertInvItem.run('invit_2', 'inv_1', 'seed:lab:ord_lab_1', 'LAB003', 'HbA1c', 'Test', 1, 14000, 14000, now);
 
-    // Suppliers & Stock
     const insertSup = hbysDb.db.prepare(
       `INSERT INTO suppliers (id, code, name, contact_person, phone, email, address, tax_no, status, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'Aktif', ?)`
@@ -379,7 +437,6 @@ export function seedDatabase(hbysDb: HbysDatabase, seedPassword?: string): void 
       )
       .run('stkm_1', 'stk_1', 'Giriş', 50, 0, 50, 1250, 62500, 'usr_depo_burak', 'Burak Koç', 'Başlangıç demo stoğu', 'FIS-001', now);
 
-    // Employees, Leaves, Shifts
     const insertEmp = hbysDb.db.prepare(
       `INSERT INTO employees (id, sicil_no, first_name, last_name, phone, email, position, department, title, salary_kurus, hire_date, experience_years, status, created_at, updated_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
@@ -407,6 +464,6 @@ export function seedDatabase(hbysDb: HbysDatabase, seedPassword?: string): void 
         `INSERT INTO audit_logs (id, actor_user_id, actor_name, action, entity_type, entity_id, status, details_json, created_at)
          VALUES (?, ?, ?, ?, ?, ?, 'Başarılı', ?, ?)`
       )
-      .run('aud_init', null, 'Sistem', 'SEED_INITIALIZED', 'system', 'v1', JSON.stringify({ roles: 12, users: 12 }), now);
+      .run('aud_init', null, 'Sistem', 'DEMO_SEED_INITIALIZED', 'system', 'v1', JSON.stringify({ roles: 12, users: SEED_USERS.length }), now);
   });
 }

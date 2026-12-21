@@ -5,6 +5,9 @@ import os from 'node:os';
 import path from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { createHbysApp } from '../app.js';
+import { loadConfig } from '../config.js';
+import { HbysDatabase } from '../db/database.js';
+import { bootstrapAdminUser, seedBaseCatalog } from '../db/seed.js';
 
 interface TestClient {
   cookie: string;
@@ -61,6 +64,7 @@ test('Backend API Security, RBAC, Record Isolation, Business Logic & Persistence
 
   let instance = createHbysApp({
     config: { dbPath, disableRateLimit: true, cookieSecure: false },
+    enableDemoSeed: true,
     seedPassword: TEST_PW,
   });
   let server = instance.app.listen(0);
@@ -345,6 +349,7 @@ test('Backend API Security, RBAC, Record Isolation, Business Logic & Persistence
     instance.db.close();
     instance = createHbysApp({
       config: { dbPath, disableRateLimit: true, cookieSecure: false },
+      enableDemoSeed: true,
       seedPassword: TEST_PW,
     });
     server = instance.app.listen(0);
@@ -356,5 +361,232 @@ test('Backend API Security, RBAC, Record Isolation, Business Logic & Persistence
     const empsAfterRestart = await admin2.request('GET', '/api/hr/employees');
     assert.equal(empsAfterRestart.status, 200);
     assert.ok(empsAfterRestart.json.some((e: any) => e.sicilNo === 'HB999'));
+  });
+
+  await t.test('8. Production security invariants: no demo seed, no dev passwords, no rate-limit bypass, localhost default', async () => {
+    const prodDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hbys-prod-test-'));
+    const prodDbPath = path.join(prodDir, 'prod.sqlite');
+
+    try {
+      // Default host binds to 127.0.0.1
+      const devCfg = loadConfig({ NODE_ENV: 'development' });
+      assert.equal(devCfg.host, '127.0.0.1');
+      assert.equal(devCfg.enableDemoSeed, false);
+
+      // Production rejects ENABLE_DEMO_SEED=true
+      assert.throws(
+        () =>
+          loadConfig({
+            NODE_ENV: 'production',
+            SESSION_SECRET: 'a-very-strong-production-secret-32-chars!!',
+            ENABLE_DEMO_SEED: 'true',
+          }),
+        /ENABLE_DEMO_SEED/i
+      );
+
+      // Production rejects DISABLE_RATE_LIMIT=1
+      assert.throws(
+        () =>
+          loadConfig({
+            NODE_ENV: 'production',
+            SESSION_SECRET: 'a-very-strong-production-secret-32-chars!!',
+            DISABLE_RATE_LIMIT: '1',
+          }),
+        /Rate limiting/i
+      );
+
+      // createHbysApp rejects enableDemoSeed or disableRateLimit in production
+      assert.throws(
+        () =>
+          createHbysApp({
+            config: {
+              isProduction: true,
+              dbPath: prodDbPath,
+              sessionSecret: 'a-very-strong-production-secret-32-chars!!',
+              cookieSecure: true,
+            },
+            enableDemoSeed: true,
+          }),
+        /Demo seed/i
+      );
+
+      assert.throws(
+        () =>
+          createHbysApp({
+            config: {
+              isProduction: true,
+              dbPath: prodDbPath,
+              sessionSecret: 'a-very-strong-production-secret-32-chars!!',
+              disableRateLimit: true,
+              cookieSecure: true,
+            },
+          }),
+        /Rate limiting/i
+      );
+
+      // Clean production boot creates 0 demo users
+      const prodApp = createHbysApp({
+        config: {
+          isProduction: true,
+          dbPath: prodDbPath,
+          sessionSecret: 'a-very-strong-production-secret-32-chars!!',
+          cookieSecure: true,
+          disableRateLimit: false,
+          enableDemoSeed: false,
+        },
+      });
+      const userCount = Number(
+        (prodApp.db.db.prepare('SELECT COUNT(*) as c FROM users').get() as Record<string, unknown>)['c']
+      );
+      assert.equal(userCount, 0);
+      prodApp.db.close();
+
+      // bootstrapAdminUser rejects known dev passwords and short passwords
+      const bootDb = new HbysDatabase(prodDbPath);
+      seedBaseCatalog(bootDb);
+      assert.throws(
+        () => bootstrapAdminUser(bootDb, { name: 'Root', email: 'root@hastane.local', password: 'HbysDemo!2026' }),
+        /yasak|dev|demo|varsayılan/i
+      );
+      assert.throws(
+        () => bootstrapAdminUser(bootDb, { name: 'Root', email: 'root@hastane.local', password: 'short' }),
+        /12/
+      );
+      const bootstrapped = bootstrapAdminUser(bootDb, {
+        email: 'root@hastane.local',
+        password: 'VeryStrong!ProdAdmin#2026',
+        name: 'Kurulum Yöneticisi',
+      });
+      assert.equal(bootstrapped.email, 'root@hastane.local');
+      assert.ok(bootstrapped.id.startsWith('usr_'));
+      bootDb.close();
+    } finally {
+      fs.rmSync(prodDir, { recursive: true, force: true });
+    }
+  });
+
+  await t.test('9. Multi-doctor, multi-patient, unlinked-doctor & nurse record-level isolation + field minimization', async () => {
+    // Create a dedicated patient assigned ONLY to Doctor B (doc_fatma) so earlier tests cannot assign them to Doctor A
+    const sek = makeClient(baseUrl);
+    assert.equal((await sek.login('elif.sahin@hastane.com', TEST_PW)).status, 200);
+
+    const patBCreate = await sek.request('POST', '/api/patients', {
+      tcKimlik: '55566677760',
+      ad: 'İzole',
+      soyad: 'HastaB',
+      dogumTarihi: '1991-04-12',
+      cinsiyet: 'Kadın',
+      telefon: '0532 555 6677',
+      email: 'izole.hastab@ornek.test',
+    });
+    assert.equal(patBCreate.status, 201);
+    const patBId = patBCreate.json.id as string;
+
+    const apptB = await sek.request('POST', '/api/appointments', {
+      hastaId: patBId,
+      doktorId: 'doc_fatma',
+      tarih: '2027-01-05',
+      saat: '10:00',
+    });
+    assert.equal(apptB.status, 201);
+
+    const drAhmet = makeClient(baseUrl);
+    assert.equal((await drAhmet.login('dr.ahmet@hastane.com', TEST_PW)).status, 200);
+
+    const drFatma = makeClient(baseUrl);
+    assert.equal((await drFatma.login('dr.fatma@hastane.com', TEST_PW)).status, 200);
+
+    // Doctor A sees only assigned patients (pat_deniz, pat_seda) and NOT Doctor B's dedicated patient
+    const ahmetPatients = await drAhmet.request('GET', '/api/patients');
+    assert.equal(ahmetPatients.status, 200);
+    const ahmetIds = ahmetPatients.json.map((p: any) => p.id);
+    assert.ok(ahmetIds.includes('pat_deniz'));
+    assert.ok(!ahmetIds.includes(patBId));
+
+    // Doctor B sees patBId and NOT pat_deniz
+    const fatmaPatients = await drFatma.request('GET', '/api/patients');
+    assert.equal(fatmaPatients.status, 200);
+    const fatmaIds = fatmaPatients.json.map((p: any) => p.id);
+    assert.ok(fatmaIds.includes(patBId));
+    assert.ok(!fatmaIds.includes('pat_deniz'));
+
+    // Cross-doctor direct GET, PATCH, examinations, results all return 403
+    assert.equal((await drAhmet.request('GET', `/api/patients/${patBId}`)).status, 403);
+    assert.equal((await drAhmet.request('PATCH', `/api/patients/${patBId}`, { telefon: '0530 111 2233' })).status, 403);
+    assert.equal((await drAhmet.request('GET', `/api/patients/${patBId}/examinations`)).status, 403);
+    assert.equal((await drAhmet.request('GET', `/api/patients/${patBId}/results`)).status, 403);
+    assert.equal((await drFatma.request('GET', '/api/patients/pat_deniz')).status, 403);
+
+    // Unlinked doctor (role=doktor, no doctors table match) gets empty patient list and 403 on direct access
+    const admin = makeClient(baseUrl);
+    assert.equal((await admin.login('admin@hastane.com', TEST_PW)).status, 200);
+    const unlinkedCreate = await admin.request('POST', '/api/admin/users', {
+      name: 'Bağlantısız Doktor',
+      email: 'unlinked.dr@hastane.com',
+      password: TEST_PW,
+      role: 'doktor',
+      department: 'Dahiliye',
+    });
+    assert.equal(unlinkedCreate.status, 201);
+
+    const unlinkedDr = makeClient(baseUrl);
+    assert.equal((await unlinkedDr.login('unlinked.dr@hastane.com', TEST_PW)).status, 200);
+    const unlinkedList = await unlinkedDr.request('GET', '/api/patients');
+    assert.equal(unlinkedList.status, 200);
+    assert.equal(unlinkedList.json.length, 0);
+    assert.equal((await unlinkedDr.request('GET', '/api/patients/pat_deniz')).status, 403);
+    assert.equal((await unlinkedDr.request('GET', '/api/lab/orders')).status, 403);
+    assert.equal((await unlinkedDr.request('GET', '/api/radiology/orders')).status, 403);
+
+    // Nurse (has istem:create, NOT lab:process / radyoloji:process) cannot read lab/radiology queues
+    const nurse = makeClient(baseUrl);
+    assert.equal((await nurse.login('zeynep.arslan@hastane.com', TEST_PW)).status, 200);
+    assert.equal((await nurse.request('GET', '/api/lab/orders')).status, 403);
+    assert.equal((await nurse.request('GET', '/api/radiology/orders')).status, 403);
+
+    // Secretary gets field-minimized patient data (no clinical notes/allergies/chronic conditions)
+    const sekPat = await sek.request('GET', '/api/patients/pat_deniz');
+    assert.equal(sekPat.status, 200);
+    assert.equal(sekPat.json.notlar, undefined);
+    assert.equal(sekPat.json.alerjiler, undefined);
+    assert.equal(sekPat.json.kronikHastaliklar, undefined);
+
+    // Unapproved lab result is hidden from Doctor A until approved by lab staff
+    // Create a fresh lab order by Doctor A for pat_deniz and verify unapproved result is redacted until lab approves
+    const newLabOrder = await drAhmet.request('POST', '/api/orders', {
+      hastaId: 'pat_deniz',
+      tip: 'Laboratuvar',
+      kategori: 'Biyokimya',
+      testAdi: 'Glukoz İzolasyon Testi',
+    });
+    assert.equal(newLabOrder.status, 201);
+    const freshOrderId = newLabOrder.json.id as string;
+
+    const lab = makeClient(baseUrl);
+    assert.equal((await lab.login('ayse.kaya@hastane.com', TEST_PW)).status, 200);
+    const labEntry = await lab.request('POST', `/api/lab/orders/${freshOrderId}/result`, {
+      sonuclar: [{ parametre: 'Glukoz', deger: '95', birim: 'mg/dL', referansAralik: '70-100', durum: 'Normal' }],
+      doktorYorumu: 'Taslak sonuç',
+    });
+    assert.equal(labEntry.status, 201);
+
+    const drAhmetLabBefore = await drAhmet.request('GET', '/api/lab/orders');
+    assert.equal(drAhmetLabBefore.status, 200);
+    const ordBefore = drAhmetLabBefore.json.find((o: any) => o.id === freshOrderId);
+    assert.ok(ordBefore);
+    assert.equal(ordBefore.sonuclar.length, 0);
+
+    // Doctor B does not even see Doctor A's lab order
+    const drFatmaLab = await drFatma.request('GET', '/api/lab/orders');
+    assert.equal(drFatmaLab.status, 200);
+    assert.equal(drFatmaLab.json.some((o: any) => o.id === freshOrderId), false);
+
+    // After lab approval, Doctor A can see the approved result
+    assert.equal((await lab.request('POST', `/api/lab/results/${labEntry.json.id}/approve`, {})).status, 200);
+    const drAhmetLabAfter = await drAhmet.request('GET', '/api/lab/orders');
+    assert.equal(drAhmetLabAfter.status, 200);
+    const ordAfter = drAhmetLabAfter.json.find((o: any) => o.id === freshOrderId);
+    assert.ok(ordAfter);
+    assert.equal(ordAfter.sonuclar.length, 1);
   });
 });
