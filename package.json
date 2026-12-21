@@ -5,6 +5,11 @@
     "ng": "ng",
     "start": "ng serve",
     "build": "ng build",
+    "build:gh-pages": "ng build --configuration production --base-href /Hastane-Bilgi-Otomasyon/",
+    "build:server": "tsc -p tsconfig.server.json",
+    "start:server": "npm run build:server && node dist-server/index.js",
+    "test:server": "npm run build:server && node --test dist-server/tests/*.test.js",
+    "typecheck": "tsc --noEmit -p tsconfig.app.json && tsc --noEmit -p tsconfig.server.json",
     "watch": "ng build --watch --configuration development",
     "test": "ng test",
     "serve:ssr:hbys-comprehensive-ui": "node dist/hbys-comprehensive-ui/server/server.mjs"
