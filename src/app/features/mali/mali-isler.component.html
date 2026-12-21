@@ -102,7 +102,7 @@
                 <mat-cell *matCellDef="let fatura">
                   <div class="hasta-info">
                     <div>{{fatura.hasta.ad}} {{fatura.hasta.soyad}}</div>
-                    <div class="tc-no">{{fatura.hasta.tcKimlik}}</div>
+                    <div class="tc-no">{{maskTc(fatura.hasta.tcKimlik)}}</div>
                   </div>
                 </mat-cell>
               </ng-container>

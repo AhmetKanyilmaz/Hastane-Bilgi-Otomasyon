@@ -15,7 +15,7 @@ import { MatBadgeModule } from '@angular/material/badge';
 import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
 import { FaturalandirmaService } from '../faturalama/faturalama.service';
 import { Fatura } from '../../models/fatura.model';
-import { formatTrCurrency } from '../../core/utils/format-tr.util';
+import { formatTrCurrency, maskTcKimlik } from '../../core/utils/format-tr.util';
 
 @Component({
   selector: 'app-mali-isler',
@@ -110,6 +110,10 @@ export class MaliIslerComponent implements OnInit {
 
   getSigortaClass(sigorta: string): string {
     return `sigorta-${sigorta.toLowerCase()}`;
+  }
+
+  maskTc(tc?: string): string {
+    return maskTcKimlik(tc);
   }
 
   yeniFaturaOlustur(): void {

@@ -1,4 +1,4 @@
-import { Component, inject } from '@angular/core';
+import { Component, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { ActivatedRoute, Router } from '@angular/router';
 import { MatCardModule } from '@angular/material/card';
@@ -131,11 +131,11 @@ import { AppModeService, AppRuntimeMode } from '../../core/runtime/app-mode.serv
                 mat-raised-button
                 color="primary"
                 type="submit"
-                [disabled]="isSubmitting"
+                [disabled]="isSubmitting()"
                 class="login-button full-width"
               >
                 <mat-icon>login</mat-icon>
-                {{ isSubmitting ? 'Giriş Yapılıyor...' : 'Sisteme Giriş Yap' }}
+                {{ isSubmitting() ? 'Giriş Yapılıyor...' : 'Sisteme Giriş Yap' }}
               </button>
             </form>
           </mat-card-content>
@@ -322,7 +322,7 @@ export class LoginComponent {
   };
   apiUrlInput = this.appMode.apiBaseUrl();
   hidePassword = true;
-  isSubmitting = false;
+  isSubmitting = signal(false);
 
   constructor(
     private authService: AuthService,
@@ -351,7 +351,7 @@ export class LoginComponent {
   }
 
   onLogin(): void {
-    if (this.isSubmitting) return;
+    if (this.isSubmitting()) return;
     if (!this.credentials.email || !this.credentials.password) {
       this.snackBar.open('Lütfen email ve şifre girin', 'Tamam', {
         duration: 3000,
@@ -360,10 +360,10 @@ export class LoginComponent {
       return;
     }
 
-    this.isSubmitting = true;
+    this.isSubmitting.set(true);
     this.authService.login(this.credentials).subscribe({
       next: (response) => {
-        this.isSubmitting = false;
+        this.isSubmitting.set(false);
         this.snackBar.open(`Hoş geldiniz, ${response.user.name}!`, 'Tamam', {
           duration: 3000,
           panelClass: ['success-snackbar'],
@@ -383,7 +383,7 @@ export class LoginComponent {
         this.router.navigate([this.authService.getDefaultRouteForRole(response.user.role)]);
       },
       error: (error) => {
-        this.isSubmitting = false;
+        this.isSubmitting.set(false);
         this.snackBar.open(error?.message || 'Giriş başarısız. Email ve şifrenizi kontrol edin.', 'Tamam', {
           duration: 4000,
           panelClass: ['error-snackbar'],
