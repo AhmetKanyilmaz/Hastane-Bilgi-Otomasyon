@@ -1,0 +1,349 @@
+<div class="laborant-ekrani-container">
+      <div class="header-section">
+        <h1 class="page-title">
+          <mat-icon>science</mat-icon>
+          Laboratuvar - Laborant Ekranı
+        </h1>
+        <p class="page-subtitle">Test işlemlerini buradan yönetebilir, sonuçları girebilir ve onaylayabilirsiniz</p>
+      </div>
+
+      <div class="main-content">
+        <div class="left-panel">
+          <mat-card class="islem-listesi">
+            <mat-card-header>
+              <mat-card-title>
+                <mat-icon>assignment</mat-icon>
+                Laboratuvar İşlemleri
+                <mat-chip class="islem-sayisi">{{ bekleyenIslemler.length }}</mat-chip>
+              </mat-card-title>
+            </mat-card-header>
+            
+            <mat-card-content>
+              <div class="filter-section">
+                <mat-form-field appearance="outline" class="filter-field">
+                  <mat-label>Durum Filtresi</mat-label>
+                  <mat-select [(value)]="selectedDurum" (selectionChange)="filterIslemler()">
+                    <mat-option value="">Tümü</mat-option>
+                    <mat-option value="Bekliyor">Bekliyor</mat-option>
+                    <mat-option value="Örnek Alındı">Örnek Alındı</mat-option>
+                    <mat-option value="İşlemde">İşlemde</mat-option>
+                    <mat-option value="Tamamlandı">Tamamlandı</mat-option>
+                  </mat-select>
+                </mat-form-field>
+
+                <mat-form-field appearance="outline" class="filter-field">
+                  <mat-label>Öncelik</mat-label>
+                  <mat-select [(value)]="selectedOncelik" (selectionChange)="filterIslemler()">
+                    <mat-option value="">Tümü</mat-option>
+                    <mat-option value="Normal">Normal</mat-option>
+                    <mat-option value="Acil">Acil</mat-option>
+                    <mat-option value="Çok Acil">Çok Acil</mat-option>
+                  </mat-select>
+                </mat-form-field>
+              </div>
+
+              <div class="islem-list">
+                <div 
+                  *ngFor="let islem of filteredIslemler" 
+                  class="islem-item"
+                  [class.selected]="selectedIslem?.id === islem.id"
+                  [class.acil]="islem.oncelik === 'Acil'"
+                  [class.cok-acil]="islem.oncelik === 'Çok Acil'"
+                  (click)="selectIslem(islem)">
+                  
+                  <div class="islem-header">
+                    <div class="test-info">
+                      <div class="test-name">{{ islem.testAdi }}</div>
+                      <div class="barkod">{{ islem.barkod }}</div>
+                      <div class="kategori">{{ islem.kategori }}</div>
+                    </div>
+                    
+                    <div class="oncelik-badge">
+                      <mat-chip 
+                        [ngClass]="getOncelikClass(islem.oncelik)"
+                        [matBadge]="islem.oncelik === 'Acil' ? '!' : ''"
+                        matBadgeColor="warn"
+                        [matBadgeHidden]="islem.oncelik === 'Normal'">
+                        {{ islem.oncelik }}
+                      </mat-chip>
+                    </div>
+                  </div>
+
+                  <div class="hasta-info">
+                    <div class="hasta-name">{{ islem.hasta.ad }} {{ islem.hasta.soyad }}</div>
+                    <div class="hasta-detay">{{ islem.hasta.yas }} yaş • {{ islem.hasta.cinsiyet }}</div>
+                    <div class="doktor-info">Dr: {{ islem.doktor }}</div>
+                  </div>
+
+                  <div class="islem-durum">
+                    <mat-chip [ngClass]="getDurumClass(islem.durum)">
+                      {{ islem.durum }}
+                    </mat-chip>
+                    <div class="tarih">{{ islem.istenmeTarihi | date:'dd.MM HH:mm' }}</div>
+                  </div>
+                </div>
+              </div>
+            </mat-card-content>
+          </mat-card>
+        </div>
+
+        <div class="right-panel" *ngIf="selectedIslem">
+          <mat-card class="islem-detay">
+            <mat-card-header>
+              <div class="detay-header">
+                <div class="test-title">
+                  <h2>{{ selectedIslem.testAdi }}</h2>
+                  <p>{{ selectedIslem.hasta.ad }} {{ selectedIslem.hasta.soyad }} - {{ selectedIslem.barkod }}</p>
+                </div>
+                
+                <div class="durum-controls">
+                  <mat-form-field appearance="outline">
+                    <mat-label>İşlem Durumu</mat-label>
+                    <mat-select [(value)]="selectedIslem.durum" (selectionChange)="updateDurum()">
+                      <mat-option value="Bekliyor">Bekliyor</mat-option>
+                      <mat-option value="Örnek Alındı">Örnek Alındı</mat-option>
+                      <mat-option value="İşlemde">İşlemde</mat-option>
+                      <mat-option value="Tamamlandı">Tamamlandı</mat-option>
+                    </mat-select>
+                  </mat-form-field>
+                </div>
+              </div>
+            </mat-card-header>
+
+            <mat-card-content>
+              <mat-tab-group class="detay-tabs">
+                
+                <!-- İşlem Bilgileri Tab -->
+                <mat-tab label="İşlem Bilgileri">
+                  <div class="tab-content">
+                    <div class="info-grid">
+                      <div class="info-item">
+                        <label>Test Adı:</label>
+                        <span>{{ selectedIslem.testAdi }}</span>
+                      </div>
+                      
+                      <div class="info-item">
+                        <label>Kategori:</label>
+                        <span>{{ selectedIslem.kategori }}</span>
+                      </div>
+                      
+                      <div class="info-item">
+                        <label>Örnek Tipi:</label>
+                        <span>{{ selectedIslem.ornekTipi }}</span>
+                      </div>
+                      
+                      <div class="info-item">
+                        <label>İstem Tarihi:</label>
+                        <span>{{ selectedIslem.istenmeTarihi | date:'dd.MM.yyyy HH:mm' }}</span>
+                      </div>
+                      
+                      <div class="info-item">
+                        <label>İsteyen Doktor:</label>
+                        <span>{{ selectedIslem.doktor }}</span>
+                      </div>
+                      
+                      <div class="info-item">
+                        <label>Departman:</label>
+                        <span>{{ selectedIslem.departman }}</span>
+                      </div>
+                      
+                      <div class="info-item">
+                        <label>Öncelik:</label>
+                        <mat-chip [ngClass]="getOncelikClass(selectedIslem.oncelik)">
+                          {{ selectedIslem.oncelik }}
+                        </mat-chip>
+                      </div>
+                      
+                      <div class="info-item">
+                        <label>Barkod:</label>
+                        <span class="barkod-text">{{ selectedIslem.barkod }}</span>
+                      </div>
+                    </div>
+
+                    <mat-divider></mat-divider>
+
+                    <div class="hasta-detay-section">
+                      <h3>Hasta Bilgileri</h3>
+                      <div class="info-grid">
+                        <div class="info-item">
+                          <label>Ad Soyad:</label>
+                          <span>{{ selectedIslem.hasta.ad }} {{ selectedIslem.hasta.soyad }}</span>
+                        </div>
+                        
+                        <div class="info-item">
+                          <label>TC Kimlik:</label>
+                          <span>{{ selectedIslem.hasta.tcKimlik }}</span>
+                        </div>
+                        
+                        <div class="info-item">
+                          <label>Yaş:</label>
+                          <span>{{ selectedIslem.hasta.yas }}</span>
+                        </div>
+                        
+                        <div class="info-item">
+                          <label>Cinsiyet:</label>
+                          <span>{{ selectedIslem.hasta.cinsiyet }}</span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div class="notlar-section" *ngIf="selectedIslem.notlar">
+                      <h3>Doktor Notları</h3>
+                      <p class="doktor-notu">{{ selectedIslem.notlar }}</p>
+                    </div>
+                  </div>
+                </mat-tab>
+
+                <!-- Sonuç Girişi Tab -->
+                <mat-tab label="Sonuç Girişi" [disabled]="selectedIslem.durum === 'Bekliyor'">
+                  <div class="tab-content">
+                    <div class="sonuc-form">
+                      <h3>Test Sonuçları</h3>
+                      
+                      <div class="parametreler">
+                        <div *ngFor="let parametre of testParametreleri; let i = index" class="parametre-row">
+                          <mat-form-field appearance="outline" class="parametre-name">
+                            <mat-label>Parametre</mat-label>
+                            <input matInput [value]="parametre.parametre" readonly>
+                          </mat-form-field>
+
+                          <mat-form-field appearance="outline" class="parametre-value">
+                            <mat-label>Değer</mat-label>
+                            <input matInput 
+                                   type="number" 
+                                   [(ngModel)]="sonucDegerleri[i].deger"
+                                   (input)="hesaplaDurum(i)"
+                                   placeholder="Sonuç değeri">
+                          </mat-form-field>
+
+                          <mat-form-field appearance="outline" class="parametre-unit">
+                            <mat-label>Birim</mat-label>
+                            <input matInput [value]="parametre.birim" readonly>
+                          </mat-form-field>
+
+                          <div class="referans-aralik">
+                            <span class="referans-text">
+                              {{ parametre.referansMin }} - {{ parametre.referansMax }}
+                            </span>
+                          </div>
+
+                          <div class="durum-indicator">
+                            <mat-chip [ngClass]="getDegerDurumClass(sonucDegerleri[i].durum)">
+                              {{ sonucDegerleri[i].durum }}
+                            </mat-chip>
+                          </div>
+                        </div>
+                      </div>
+
+                      <mat-form-field appearance="outline" class="full-width">
+                        <mat-label>Laborant Yorumu</mat-label>
+                        <textarea matInput 
+                                  [(ngModel)]="laborantYorumu" 
+                                  rows="3" 
+                                  placeholder="Sonuçlarla ilgili yorumlarınızı yazabilirsiniz..."></textarea>
+                      </mat-form-field>
+
+                      <div class="kritik-degerler" *ngIf="kritikDegerler.length > 0">
+                        <h4>Kritik Değerler</h4>
+                        <mat-chip-set>
+                          <mat-chip *ngFor="let kritik of kritikDegerler" color="warn">
+                            <mat-icon>warning</mat-icon>
+                            {{ kritik }}
+                          </mat-chip>
+                        </mat-chip-set>
+                      </div>
+
+                      <div class="form-actions">
+                        <button mat-raised-button color="primary" (click)="kaydetSonuc()">
+                          <mat-icon>save</mat-icon>
+                          Sonuçları Kaydet
+                        </button>
+                        
+                        <button mat-raised-button color="accent" (click)="onaylaSonuc()" 
+                                [disabled]="!sonucKaydedildi">
+                          <mat-icon>check_circle</mat-icon>
+                          Sonuçları Onayla
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </mat-tab>
+
+                <!-- Sonuç Görüntüleme Tab -->
+                <mat-tab label="Sonuç Görüntüleme">
+                  <div class="tab-content">
+                    <div class="sonuc-goruntuleme">
+                      <div *ngIf="!mevcutSonuc" class="no-result">
+                        <mat-icon>info</mat-icon>
+                        <p>Bu test için henüz sonuç girilmemiş.</p>
+                      </div>
+
+                      <div *ngIf="mevcutSonuc" class="sonuc-detay">
+                        <div class="sonuc-header">
+                          <h3>{{ mevcutSonuc.testAdi }} - Sonuçları</h3>
+                          <mat-chip [ngClass]="getSonucDurumClass(mevcutSonuc.durum)">
+                            {{ mevcutSonuc.durum }}
+                          </mat-chip>
+                        </div>
+
+                        <div class="sonuc-tarihler">
+                          <p><strong>Örnek Tarihi:</strong> {{ mevcutSonuc.ornekTarihi | date:'dd.MM.yyyy HH:mm' }}</p>
+                          <p><strong>Sonuç Tarihi:</strong> {{ mevcutSonuc.sonucTarihi | date:'dd.MM.yyyy HH:mm' }}</p>
+                          <p><strong>Laborant:</strong> {{ mevcutSonuc.laborant }}</p>
+                        </div>
+
+                        <div class="sonuc-tablasu">
+                          <table class="sonuc-table">
+                            <thead>
+                              <tr>
+                                <th>Parametre</th>
+                                <th>Sonuç</th>
+                                <th>Birim</th>
+                                <th>Referans Aralığı</th>
+                                <th>Durum</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              <tr *ngFor="let sonuc of mevcutSonuc.sonuclar">
+                                <td>{{ sonuc.parametre }}</td>
+                                <td class="deger">{{ sonuc.deger }}</td>
+                                <td>{{ sonuc.birim }}</td>
+                                <td>{{ sonuc.referansMin }} - {{ sonuc.referansMax }}</td>
+                                <td>
+                                  <mat-chip [ngClass]="getDegerDurumClass(sonuc.durum)">
+                                    {{ sonuc.durum }}
+                                  </mat-chip>
+                                </td>
+                              </tr>
+                            </tbody>
+                          </table>
+                        </div>
+
+                        <div class="yorum-section" *ngIf="mevcutSonuc.doktorYorumu">
+                          <h4>Laborant Yorumu</h4>
+                          <p>{{ mevcutSonuc.doktorYorumu }}</p>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </mat-tab>
+
+              </mat-tab-group>
+            </mat-card-content>
+          </mat-card>
+        </div>
+
+        <!-- İşlem seçilmediğinde gösterilecek alan -->
+        <div class="right-panel no-selection" *ngIf="!selectedIslem">
+          <mat-card class="selection-prompt">
+            <mat-card-content>
+              <div class="prompt-content">
+                <mat-icon class="large-icon">science</mat-icon>
+                <h2>Test İşlemi Seçin</h2>
+                <p>İşleme başlamak için sol taraftan bir laboratuvar işlemi seçin.</p>
+              </div>
+            </mat-card-content>
+          </mat-card>
+        </div>
+      </div>
+    </div>

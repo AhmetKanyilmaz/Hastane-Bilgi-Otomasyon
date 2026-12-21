@@ -1,0 +1,426 @@
+<div class="hbys-page">
+      <div class="hbys-module-header">
+        <div class="hbys-module-header__title">
+          <mat-icon>event</mat-icon>
+          <div>
+            <h2>Randevu Takip & Muayene Geçmişi</h2>
+            <p>Günlük randevu akışı, durum takibi ve muayene geçmişi</p>
+          </div>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <span class="hbys-badge hbys-badge--teal">Bugün: {{istatistikler.bugunkuRandevu}}</span>
+          <span class="hbys-badge hbys-badge--warn">Bekleyen: {{istatistikler.bekleyenRandevu}}</span>
+          <span class="hbys-badge hbys-badge--success">Tamamlanan: {{istatistikler.tamamlananRandevu}}</span>
+        </div>
+      </div>
+
+      <!-- Tabs -->
+      <mat-tab-group class="tab-group" [(selectedIndex)]="selectedTab">
+        
+        <!-- Randevu Arama Tab -->
+        <mat-tab label="Randevu Arama">
+          <div class="tab-content">
+            <mat-card class="search-card">
+              <mat-card-header>
+                <mat-card-title>
+                  <mat-icon>search</mat-icon>
+                  Randevu Arama
+                </mat-card-title>
+                <mat-card-subtitle>Hasta bilgileri, doktor veya tarih ile randevu arayabilirsiniz</mat-card-subtitle>
+              </mat-card-header>
+              <mat-card-content>
+                <form [formGroup]="aramaForm" class="search-form">
+                  <div class="form-grid">
+                    <mat-form-field appearance="outline">
+                      <mat-label>TC Kimlik No</mat-label>
+                      <input matInput formControlName="hastaTcKimlik" placeholder="TC Kimlik No">
+                      <mat-icon matSuffix>badge</mat-icon>
+                    </mat-form-field>
+
+                    <mat-form-field appearance="outline">
+                      <mat-label>Hasta Adı</mat-label>
+                      <input matInput formControlName="hastaAdi" placeholder="Hasta adı veya soyadı">
+                      <mat-icon matSuffix>person</mat-icon>
+                    </mat-form-field>
+
+                    <mat-form-field appearance="outline">
+                      <mat-label>Doktor</mat-label>
+                      <input matInput formControlName="doktorAdi" placeholder="Doktor adı">
+                      <mat-icon matSuffix>local_hospital</mat-icon>
+                    </mat-form-field>
+
+                    <mat-form-field appearance="outline">
+                      <mat-label>Poliklinik</mat-label>
+                      <mat-select formControlName="poliklinikId">
+                        <mat-option value="">Tümü</mat-option>
+                        <mat-option *ngFor="let pol of poliklinikler" [value]="pol.id">
+                          {{pol.adi}}
+                        </mat-option>
+                      </mat-select>
+                    </mat-form-field>
+
+                    <mat-form-field appearance="outline">
+                      <mat-label>Durum</mat-label>
+                      <mat-select formControlName="durum">
+                        <mat-option value="">Tümü</mat-option>
+                        <mat-option value="Bekliyor">Bekliyor</mat-option>
+                        <mat-option value="Devam Ediyor">Devam Ediyor</mat-option>
+                        <mat-option value="Tamamlandı">Tamamlandı</mat-option>
+                        <mat-option value="İptal">İptal</mat-option>
+                      </mat-select>
+                    </mat-form-field>
+
+                    <mat-form-field appearance="outline">
+                      <mat-label>Başlangıç Tarihi</mat-label>
+                      <input matInput [matDatepicker]="baslangicPicker" formControlName="baslangicTarihi">
+                      <mat-datepicker-toggle matSuffix [for]="baslangicPicker"></mat-datepicker-toggle>
+                      <mat-datepicker #baslangicPicker></mat-datepicker>
+                    </mat-form-field>
+
+                    <mat-form-field appearance="outline">
+                      <mat-label>Bitiş Tarihi</mat-label>
+                      <input matInput [matDatepicker]="bitisPicker" formControlName="bitisTarihi">
+                      <mat-datepicker-toggle matSuffix [for]="bitisPicker"></mat-datepicker-toggle>
+                      <mat-datepicker #bitisPicker></mat-datepicker>
+                    </mat-form-field>
+                  </div>
+
+                  <div class="form-actions">
+                    <button mat-raised-button color="primary" type="button" (click)="randevuAra()">
+                      <mat-icon>search</mat-icon>
+                      Ara
+                    </button>
+                    <button mat-stroked-button type="button" (click)="aramaFormTemizle()">
+                      <mat-icon>clear</mat-icon>
+                      Temizle
+                    </button>
+                  </div>
+                </form>
+
+                <!-- Arama Sonuçları -->
+                <div *ngIf="aramaSonuclari.length > 0" class="search-results">
+                  <h3>Arama Sonuçları ({{aramaSonuclari.length}} kayıt)</h3>
+                  <mat-table [dataSource]="aramaDataSource" class="randevu-table">
+                    <ng-container matColumnDef="tarih">
+                      <mat-header-cell *matHeaderCellDef>Tarih</mat-header-cell>
+                      <mat-cell *matCellDef="let randevu">
+                        {{randevu.randevuTarihi | date:'dd/MM/yyyy'}}
+                        <br>
+                        <small>{{randevu.randevuSaati}}</small>
+                      </mat-cell>
+                    </ng-container>
+
+                    <ng-container matColumnDef="hasta">
+                      <mat-header-cell *matHeaderCellDef>Hasta</mat-header-cell>
+                      <mat-cell *matCellDef="let randevu">
+                        {{randevu.hastaAdi}} {{randevu.hastaSoyadi}}
+                        <br>
+                        <small>{{randevu.hastaTcKimlik}}</small>
+                      </mat-cell>
+                    </ng-container>
+
+                    <ng-container matColumnDef="doktor">
+                      <mat-header-cell *matHeaderCellDef>Doktor</mat-header-cell>
+                      <mat-cell *matCellDef="let randevu">
+                        {{randevu.doktorAdi}}
+                        <br>
+                        <small>{{randevu.poliklinikAdi}}</small>
+                      </mat-cell>
+                    </ng-container>
+
+                    <ng-container matColumnDef="sikayet">
+                      <mat-header-cell *matHeaderCellDef>Şikayet</mat-header-cell>
+                      <mat-cell *matCellDef="let randevu">
+                        {{randevu.sikayet || 'Belirtilmemiş'}}
+                      </mat-cell>
+                    </ng-container>
+
+                    <ng-container matColumnDef="durum">
+                      <mat-header-cell *matHeaderCellDef>Durum</mat-header-cell>
+                      <mat-cell *matCellDef="let randevu">
+                        <mat-chip [class]="'status-' + randevu.durum.toLowerCase().replace(' ', '-')">
+                          {{randevu.durum}}
+                        </mat-chip>
+                      </mat-cell>
+                    </ng-container>
+
+                    <ng-container matColumnDef="actions">
+                      <mat-header-cell *matHeaderCellDef>İşlemler</mat-header-cell>
+                      <mat-cell *matCellDef="let randevu">
+                        <button mat-icon-button matTooltip="Detay" (click)="randevuDetayGoster(randevu)">
+                          <mat-icon>visibility</mat-icon>
+                        </button>
+                        <button mat-icon-button matTooltip="Düzenle" 
+                                *ngIf="randevu.durum === 'Bekliyor'" 
+                                (click)="randevuDuzenle(randevu)">
+                          <mat-icon>edit</mat-icon>
+                        </button>
+                        <button mat-icon-button matTooltip="İptal" color="warn"
+                                *ngIf="randevu.durum === 'Bekliyor'" 
+                                (click)="randevuIptal(randevu)">
+                          <mat-icon>cancel</mat-icon>
+                        </button>
+                      </mat-cell>
+                    </ng-container>
+
+                    <mat-header-row *matHeaderRowDef="randevuColumns"></mat-header-row>
+                    <mat-row *matRowDef="let row; columns: randevuColumns;"></mat-row>
+                  </mat-table>
+                </div>
+              </mat-card-content>
+            </mat-card>
+          </div>
+        </mat-tab>
+
+        <!-- Muayene Geçmişi Tab -->
+        <mat-tab label="Muayene Geçmişi">
+          <div class="tab-content">
+            <mat-card class="history-card">
+              <mat-card-header>
+                <mat-card-title>
+                  <mat-icon>history</mat-icon>
+                  Muayene Geçmişi
+                </mat-card-title>
+                <mat-card-subtitle>Tamamlanmış muayene kayıtları</mat-card-subtitle>
+              </mat-card-header>
+              <mat-card-content>
+                <div class="history-filters">
+                  <mat-form-field appearance="outline">
+                    <mat-label>Hasta TC Kimlik</mat-label>
+                    <input matInput [(ngModel)]="muayeneFiltre.hastaTc" (input)="muayeneAra()" placeholder="TC Kimlik No ile filtrele">
+                    <mat-icon matSuffix>badge</mat-icon>
+                  </mat-form-field>
+                  
+                  <mat-form-field appearance="outline">
+                    <mat-label>Hasta Adı</mat-label>
+                    <input matInput [(ngModel)]="muayeneFiltre.hastaAdi" (input)="muayeneAra()" placeholder="Hasta adı ile filtrele">
+                    <mat-icon matSuffix>person</mat-icon>
+                  </mat-form-field>
+
+                  <button mat-raised-button color="primary" (click)="tumMuayeneleriYukle()">
+                    <mat-icon>refresh</mat-icon>
+                    Tümünü Yükle
+                  </button>
+                </div>
+
+                <!-- Muayene Listesi -->
+                <div class="muayene-list">
+                  <mat-expansion-panel *ngFor="let muayene of filtrelenenMuayeneler" class="muayene-panel">
+                    <mat-expansion-panel-header>
+                      <mat-panel-title>
+                        <div class="muayene-header">
+                          <div class="hasta-info">
+                            <strong>{{muayene.hastaAdi}} {{muayene.hastaSoyadi}}</strong>
+                            <span class="tc-no">{{muayene.hastaTcKimlik}}</span>
+                          </div>
+                          <div class="muayene-info">
+                            <span class="tarih">{{muayene.muayeneTarihi | date:'dd/MM/yyyy HH:mm'}}</span>
+                            <span class="poliklinik">{{muayene.poliklinikAdi}}</span>
+                          </div>
+                        </div>
+                      </mat-panel-title>
+                    </mat-expansion-panel-header>
+
+                    <div class="muayene-detay">
+                      <div class="detay-grid">
+                        <div class="detay-section">
+                          <h4><mat-icon>local_hospital</mat-icon> Muayene Bilgileri</h4>
+                          <div class="bilgi-satir">
+                            <label>Doktor:</label>
+                            <span>{{muayene.doktorAdi}}</span>
+                          </div>
+                          <div class="bilgi-satir">
+                            <label>Şikayet:</label>
+                            <span>{{muayene.sikayet}}</span>
+                          </div>
+                          <div class="bilgi-satir" *ngIf="muayene.anamnez">
+                            <label>Anamnez:</label>
+                            <span>{{muayene.anamnez}}</span>
+                          </div>
+                          <div class="bilgi-satir" *ngIf="muayene.fizikMuayene">
+                            <label>Fizik Muayene:</label>
+                            <span>{{muayene.fizikMuayene}}</span>
+                          </div>
+                        </div>
+
+                        <div class="detay-section" *ngIf="muayene.tani || muayene.tedavi">
+                          <h4><mat-icon>medical_services</mat-icon> Tanı ve Tedavi</h4>
+                          <div class="bilgi-satir" *ngIf="muayene.tani">
+                            <label>Tanı:</label>
+                            <span>{{muayene.tani}}</span>
+                          </div>
+                          <div class="bilgi-satir" *ngIf="muayene.tedavi">
+                            <label>Tedavi:</label>
+                            <span>{{muayene.tedavi}}</span>
+                          </div>
+                          <div class="bilgi-satir" *ngIf="muayene.kontrol?.tarihi">
+                            <label>Kontrol Tarihi:</label>
+                            <span>{{muayene.kontrol?.tarihi | date:'dd/MM/yyyy'}}</span>
+                          </div>
+                        </div>
+
+                        <div class="detay-section" *ngIf="muayene.receteler && muayene.receteler.length > 0">
+                          <h4><mat-icon>medication</mat-icon> Reçeteler</h4>
+                          <div *ngFor="let recete of muayene.receteler" class="recete-item">
+                            <strong>{{recete.ilacAdi}}</strong>
+                            <div>Doz: {{recete.doz}} - {{recete.kullanim}}</div>
+                            <div>Miktar: {{recete.miktar}} adet</div>
+                            <div *ngIf="recete.aciklama" class="aciklama">{{recete.aciklama}}</div>
+                          </div>
+                        </div>
+
+                        <div class="detay-section" *ngIf="muayene.tahliller && muayene.tahliller.length > 0">
+                          <h4><mat-icon>biotech</mat-icon> Tahlil İstekleri</h4>
+                          <div *ngFor="let tahlil of muayene.tahliller" class="tahlil-item">
+                            <strong>{{tahlil.tahlilTuru}}</strong>
+                            <div *ngIf="tahlil.aciklama">{{tahlil.aciklama}}</div>
+                            <mat-chip *ngIf="tahlil.acil" color="warn">Acil</mat-chip>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div class="action-buttons">
+                        <button mat-raised-button color="primary" (click)="muayeneRaporu(muayene)">
+                          <mat-icon>print</mat-icon>
+                          Rapor Yazdır
+                        </button>
+                        <button mat-stroked-button (click)="muayeneDuzenle(muayene)">
+                          <mat-icon>edit</mat-icon>
+                          Düzenle
+                        </button>
+                      </div>
+                    </div>
+                  </mat-expansion-panel>
+                </div>
+
+                <div *ngIf="filtrelenenMuayeneler.length === 0" class="no-data">
+                  <mat-icon>info</mat-icon>
+                  <p>Muayene kaydı bulunamadı</p>
+                </div>
+              </mat-card-content>
+            </mat-card>
+          </div>
+        </mat-tab>
+
+        <!-- Randevu Takip Tab -->
+        <mat-tab label="Günlük Randevu Takip">
+          <div class="tab-content">
+            <mat-card class="daily-card">
+              <mat-card-header>
+                <mat-card-title>
+                  <mat-icon>today</mat-icon>
+                  Günlük Randevu Takip
+                </mat-card-title>
+                <mat-card-subtitle>
+                  <mat-form-field appearance="outline" class="date-picker">
+                    <mat-label>Tarih Seçin</mat-label>
+                    <input matInput [matDatepicker]="dailyPicker" [(ngModel)]="seciliTarih" (dateChange)="gunlukRandevulariYukle()">
+                    <mat-datepicker-toggle matSuffix [for]="dailyPicker"></mat-datepicker-toggle>
+                    <mat-datepicker #dailyPicker></mat-datepicker>
+                  </mat-form-field>
+                </mat-card-subtitle>
+              </mat-card-header>
+              <mat-card-content>
+                <div class="daily-stats">
+                  <mat-chip-set>
+                    <mat-chip class="stat-chip">
+                      <mat-icon matChipAvatar>event</mat-icon>
+                      Toplam: {{gunlukRandevular.length}}
+                    </mat-chip>
+                    <mat-chip class="stat-chip">
+                      <mat-icon matChipAvatar>schedule</mat-icon>
+                      Bekleyen: {{getBekleyenSayisi()}}
+                    </mat-chip>
+                    <mat-chip class="stat-chip">
+                      <mat-icon matChipAvatar>done</mat-icon>
+                      Tamamlanan: {{getTamamlananSayisi()}}
+                    </mat-chip>
+                  </mat-chip-set>
+                </div>
+
+                <mat-table [dataSource]="gunlukDataSource" class="daily-table">
+                  <ng-container matColumnDef="saat">
+                    <mat-header-cell *matHeaderCellDef>Saat</mat-header-cell>
+                    <mat-cell *matCellDef="let randevu">
+                      <strong>{{randevu.randevuSaati}}</strong>
+                    </mat-cell>
+                  </ng-container>
+
+                  <ng-container matColumnDef="hasta">
+                    <mat-header-cell *matHeaderCellDef>Hasta</mat-header-cell>
+                    <mat-cell *matCellDef="let randevu">
+                      <div class="hasta-bilgi">
+                        <strong>{{randevu.hastaAdi}} {{randevu.hastaSoyadi}}</strong>
+                        <small>{{randevu.hastaTcKimlik}}</small>
+                      </div>
+                    </mat-cell>
+                  </ng-container>
+
+                  <ng-container matColumnDef="doktor">
+                    <mat-header-cell *matHeaderCellDef>Doktor/Poliklinik</mat-header-cell>
+                    <mat-cell *matCellDef="let randevu">
+                      <div class="doktor-bilgi">
+                        <strong>{{randevu.doktorAdi}}</strong>
+                        <small>{{randevu.poliklinikAdi}}</small>
+                      </div>
+                    </mat-cell>
+                  </ng-container>
+
+                  <ng-container matColumnDef="tur">
+                    <mat-header-cell *matHeaderCellDef>Tür</mat-header-cell>
+                    <mat-cell *matCellDef="let randevu">
+                      <mat-chip [class]="'type-' + randevu.randevuTuru.toLowerCase().replace(' ', '-')">
+                        {{randevu.randevuTuru}}
+                      </mat-chip>
+                    </mat-cell>
+                  </ng-container>
+
+                  <ng-container matColumnDef="oncelik">
+                    <mat-header-cell *matHeaderCellDef>Öncelik</mat-header-cell>
+                    <mat-cell *matCellDef="let randevu">
+                      <mat-chip [class]="'priority-' + randevu.oncelik.toLowerCase()">
+                        {{randevu.oncelik}}
+                      </mat-chip>
+                    </mat-cell>
+                  </ng-container>
+
+                  <ng-container matColumnDef="durum">
+                    <mat-header-cell *matHeaderCellDef>Durum</mat-header-cell>
+                    <mat-cell *matCellDef="let randevu">
+                      <mat-chip [class]="'status-' + randevu.durum.toLowerCase().replace(' ', '-')">
+                        {{randevu.durum}}
+                      </mat-chip>
+                    </mat-cell>
+                  </ng-container>
+
+                  <ng-container matColumnDef="actions">
+                    <mat-header-cell *matHeaderCellDef>İşlemler</mat-header-cell>
+                    <mat-cell *matCellDef="let randevu">
+                      <button mat-icon-button matTooltip="Geldi" color="primary"
+                              *ngIf="randevu.durum === 'Bekliyor'" 
+                              (click)="randevuDurumGuncelle(randevu, 'Geldi')">
+                        <mat-icon>check_circle</mat-icon>
+                      </button>
+                      <button mat-icon-button matTooltip="Gelmedi" color="warn"
+                              *ngIf="randevu.durum === 'Bekliyor'" 
+                              (click)="randevuDurumGuncelle(randevu, 'Gelmedi')">
+                        <mat-icon>cancel</mat-icon>
+                      </button>
+                      <button mat-icon-button matTooltip="Muayene Başlat" color="accent"
+                              *ngIf="randevu.durum === 'Geldi'" 
+                              (click)="muayeneBaslat(randevu)">
+                        <mat-icon>medical_services</mat-icon>
+                      </button>
+                    </mat-cell>
+                  </ng-container>
+
+                  <mat-header-row *matHeaderRowDef="gunlukColumns"></mat-header-row>
+                  <mat-row *matRowDef="let row; columns: gunlukColumns;" 
+                           [class]="'row-' + row.durum.toLowerCase().replace(' ', '-')"></mat-row>
+                </mat-table>
+              </mat-card-content>
+            </mat-card>
+          </div>
+        </mat-tab>
+      </mat-tab-group>
+    </div>

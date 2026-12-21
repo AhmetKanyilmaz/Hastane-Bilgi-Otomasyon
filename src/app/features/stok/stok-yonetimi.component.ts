@@ -18,6 +18,7 @@ import { MatNativeDateModule } from '@angular/material/core';
 import { MatDialogModule } from '@angular/material/dialog';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
+import { TrNumberInputDirective } from '../../core/directives/tr-number-input.directive';
 import {
   StokService,
   StokKalemi,
@@ -50,6 +51,7 @@ import {
     MatDialogModule,
     MatProgressBarModule,
     MatSnackBarModule,
+    TrNumberInputDirective,
   ],
   templateUrl: './stok-yonetimi.component.html',
   styleUrls: ['./stok-yonetimi.component.css']

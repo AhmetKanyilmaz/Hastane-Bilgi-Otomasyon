@@ -17,6 +17,7 @@ import { MatDatepickerModule } from '@angular/material/datepicker';
 import { MatNativeDateModule } from '@angular/material/core';
 import { MatDialogModule } from '@angular/material/dialog';
 import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
+import { TrNumberInputDirective } from '../../core/directives/tr-number-input.directive';
 import {
   InsanKaynaklariService,
   Personel,
@@ -46,6 +47,7 @@ import {
     MatNativeDateModule,
     MatDialogModule,
     MatSnackBarModule,
+    TrNumberInputDirective,
   ],
   templateUrl: './insan-kaynaklari.component.html',
   styleUrls: ['./insan-kaynaklari.component.css']
