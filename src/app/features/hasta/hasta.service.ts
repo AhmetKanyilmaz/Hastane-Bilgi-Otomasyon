@@ -1,8 +1,12 @@
 import { Injectable, inject } from '@angular/core';
 import { Observable, of, BehaviorSubject, throwError } from 'rxjs';
+import { map, tap } from 'rxjs/operators';
 import { Hasta } from '../../models/hasta.model';
 import { DemoRepositoryService } from '../../core/data/demo-repository.service';
-import { generateSecureId, maskTcKimlik } from '../../core/utils/format-tr.util';
+import { AppModeService } from '../../core/runtime/app-mode.service';
+import { ApiClientService } from '../../core/runtime/api-client.service';
+import { ApiPatientDto, mapApiPatientToHasta } from '../../core/api/hbys-dto.mapper';
+import { generateSecureId, maskTcKimlik, toIstanbulIsoDate } from '../../core/utils/format-tr.util';
 
 const DEMO_PATIENTS_KEY = 'patients';
 
@@ -11,13 +15,21 @@ const DEMO_PATIENTS_KEY = 'patients';
 })
 export class HastaService {
   private readonly demoRepo = inject(DemoRepositoryService);
+  private readonly appMode = inject(AppModeService);
+  private readonly api = inject(ApiClientService);
   private hastalar: Hasta[] = [];
   private hastalarSubject = new BehaviorSubject<Hasta[]>([]);
   public hastalar$ = this.hastalarSubject.asObservable();
 
   constructor() {
-    this.hydrate();
-    this.demoRepo.onReset$.subscribe(() => this.hydrate());
+    if (this.appMode.isDemoMode()) {
+      this.hydrate();
+    }
+    this.demoRepo.onReset$.subscribe(() => {
+      if (this.appMode.isDemoMode()) {
+        this.hydrate();
+      }
+    });
   }
 
   private buildInitialPatients(): Hasta[] {
@@ -128,6 +140,15 @@ export class HastaService {
   }
 
   getTumHastalar(): Observable<Hasta[]> {
+    if (this.appMode.isServerMode()) {
+      return this.api.get<ApiPatientDto[]>('/patients').pipe(
+        map((rows) => rows.map(mapApiPatientToHasta)),
+        tap((mapped) => {
+          this.hastalar = mapped;
+          this.hastalarSubject.next([...mapped]);
+        })
+      );
+    }
     return of([...this.hastalar]);
   }
 
@@ -136,11 +157,27 @@ export class HastaService {
   }
 
   getHastaById(id: string): Observable<Hasta | undefined> {
+    if (this.appMode.isServerMode()) {
+      return this.api.get<ApiPatientDto>(`/patients/${encodeURIComponent(id)}`).pipe(
+        map((dto) => mapApiPatientToHasta(dto)),
+        tap((mapped) => {
+          const idx = this.hastalar.findIndex((h) => h.id === mapped.id);
+          if (idx >= 0) this.hastalar[idx] = mapped;
+          else this.hastalar.unshift(mapped);
+          this.hastalarSubject.next([...this.hastalar]);
+        })
+      );
+    }
     return of(this.hastalar.find((h) => h.id === id));
   }
 
   getHastaByTcNo(tcNo: string): Observable<Hasta | undefined> {
     const clean = (tcNo || '').trim();
+    if (this.appMode.isServerMode()) {
+      return this.getTumHastalar().pipe(
+        map((list) => list.find((h) => h.tcKimlik === clean || h.tcKimlikNo === clean))
+      );
+    }
     return of(this.hastalar.find((h) => h.tcKimlik === clean || h.tcKimlikNo === clean));
   }
 
@@ -150,6 +187,12 @@ export class HastaService {
 
   aramaYap(aranacakMetin: string): Observable<Hasta[]> {
     const arananKelime = aranacakMetin.toLowerCase().trim();
+    if (this.appMode.isServerMode()) {
+      const qs = arananKelime ? `?q=${encodeURIComponent(arananKelime)}` : '';
+      return this.api.get<ApiPatientDto[]>(`/patients${qs}`).pipe(
+        map((rows) => rows.map(mapApiPatientToHasta))
+      );
+    }
     if (!arananKelime) {
       return of([...this.hastalar]);
     }
@@ -175,9 +218,6 @@ export class HastaService {
     if (!ad || !soyad) {
       return throwError(() => new Error('Hasta adı ve soyadı zorunludur.'));
     }
-    if (this.hastalar.some((h) => h.tcKimlik === tc)) {
-      return throwError(() => new Error('Bu TC Kimlik numarası ile kayıtlı hasta zaten mevcuttur.'));
-    }
 
     const sigortaTip: 'SGK' | 'Özel' | 'Yok' =
       hasta.sigorta?.tip ||
@@ -186,6 +226,36 @@ export class HastaService {
         : hasta.sigortaBilgileri?.sigortaTuru === 'Yok'
           ? 'Yok'
           : 'SGK');
+
+    if (this.appMode.isServerMode()) {
+      const payload = {
+        tcKimlik: tc,
+        ad,
+        soyad,
+        dogumTarihi: hasta.dogumTarihi ? toIstanbulIsoDate(hasta.dogumTarihi) : '1990-01-01',
+        cinsiyet: hasta.cinsiyet || 'Erkek',
+        telefon: (hasta.telefon || '').trim(),
+        email: (hasta.email || '').trim(),
+        adres: hasta.adres || '',
+        kanGrubu: hasta.kanGrubu || '',
+        alerjiler: hasta.alerjiler || [],
+        kronikHastaliklar: hasta.kronikHastaliklar || [],
+        notlar: hasta.notlar || '',
+        acilKisi: hasta.acilKisi,
+        sigorta: { tip: sigortaTip, sirketAdi: hasta.sigorta?.sirketAdi },
+      };
+      return this.api.post<ApiPatientDto>('/patients', payload).pipe(
+        map(mapApiPatientToHasta),
+        tap((created) => {
+          this.hastalar = [created, ...this.hastalar.filter((h) => h.id !== created.id)];
+          this.hastalarSubject.next([...this.hastalar]);
+        })
+      );
+    }
+
+    if (this.hastalar.some((h) => h.tcKimlik === tc)) {
+      return throwError(() => new Error('Bu TC Kimlik numarası ile kayıtlı hasta zaten mevcuttur.'));
+    }
 
     const yeniHasta: Hasta = {
       id: generateSecureId('pat'),
@@ -221,6 +291,22 @@ export class HastaService {
   }
 
   hastaGuncelle(id: string, guncellenmisHasta: Partial<Hasta>): Observable<Hasta | null> {
+    if (this.appMode.isServerMode()) {
+      const payload: Record<string, unknown> = { ...guncellenmisHasta };
+      if (guncellenmisHasta.dogumTarihi) {
+        payload['dogumTarihi'] = toIstanbulIsoDate(guncellenmisHasta.dogumTarihi);
+      }
+      return this.api.patch<ApiPatientDto>(`/patients/${encodeURIComponent(id)}`, payload).pipe(
+        map(mapApiPatientToHasta),
+        tap((updated) => {
+          const idx = this.hastalar.findIndex((h) => h.id === id);
+          if (idx >= 0) this.hastalar[idx] = updated;
+          else this.hastalar.unshift(updated);
+          this.hastalarSubject.next([...this.hastalar]);
+        })
+      );
+    }
+
     const index = this.hastalar.findIndex((h) => h.id === id);
     if (index === -1) {
       return of(null);
@@ -245,6 +331,18 @@ export class HastaService {
   }
 
   hastaDurumDegistir(id: string, aktif: boolean): Observable<boolean> {
+    if (this.appMode.isServerMode()) {
+      return this.api.patch<ApiPatientDto>(`/patients/${encodeURIComponent(id)}`, { aktif }).pipe(
+        tap((dto) => {
+          const mapped = mapApiPatientToHasta(dto);
+          const idx = this.hastalar.findIndex((h) => h.id === id);
+          if (idx >= 0) this.hastalar[idx] = mapped;
+          this.hastalarSubject.next([...this.hastalar]);
+        }),
+        map(() => true)
+      );
+    }
+
     const index = this.hastalar.findIndex((h) => h.id === id);
     if (index === -1) return of(false);
     this.hastalar[index] = {

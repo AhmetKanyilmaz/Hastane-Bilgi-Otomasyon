@@ -1,7 +1,16 @@
 import { Injectable, inject } from '@angular/core';
 import { BehaviorSubject, Observable, of, throwError } from 'rxjs';
+import { map, tap } from 'rxjs/operators';
 import { Randevu, Muayene, Poliklinik, RandevuSlot } from '../../models/randevu.model';
 import { DemoRepositoryService } from '../../core/data/demo-repository.service';
+import { AppModeService } from '../../core/runtime/app-mode.service';
+import { ApiClientService } from '../../core/runtime/api-client.service';
+import {
+  ApiAppointmentDto,
+  ApiExaminationDto,
+  mapApiAppointmentToRandevu,
+  mapApiExaminationToMuayene,
+} from '../../core/api/hbys-dto.mapper';
 import { HastaService } from '../hasta/hasta.service';
 import {
   generateSecureId,
@@ -21,6 +30,8 @@ const DEMO_EXAMS_KEY = 'examinations_v2';
 })
 export class RandevuService {
   private readonly demoRepo = inject(DemoRepositoryService);
+  private readonly appMode = inject(AppModeService);
+  private readonly api = inject(ApiClientService);
   private readonly hastaService = inject(HastaService);
 
   private randevular: Randevu[] = [];
@@ -102,8 +113,14 @@ export class RandevuService {
   ];
 
   constructor() {
-    this.hydrate();
-    this.demoRepo.onReset$.subscribe(() => this.hydrate());
+    if (this.appMode.isDemoMode()) {
+      this.hydrate();
+    }
+    this.demoRepo.onReset$.subscribe(() => {
+      if (this.appMode.isDemoMode()) {
+        this.hydrate();
+      }
+    });
   }
 
   private buildInitialRandevular(): Randevu[] {
@@ -237,6 +254,15 @@ export class RandevuService {
   }
 
   getRandevular(): Observable<Randevu[]> {
+    if (this.appMode.isServerMode()) {
+      return this.api.get<ApiAppointmentDto[]>('/appointments').pipe(
+        map((rows) => rows.map(mapApiAppointmentToRandevu)),
+        tap((mapped) => {
+          this.randevular = mapped;
+          this.randevularSubject.next([...mapped]);
+        })
+      );
+    }
     return of([...this.randevular]);
   }
 
@@ -245,15 +271,28 @@ export class RandevuService {
   }
 
   getRandevuById(id: string): Observable<Randevu | undefined> {
+    if (this.appMode.isServerMode()) {
+      return this.getRandevular().pipe(map((list) => list.find((r) => r.id === id)));
+    }
     return of(this.randevular.find((r) => r.id === id));
   }
 
   getRandevularByHasta(hastaId: string): Observable<Randevu[]> {
+    if (this.appMode.isServerMode()) {
+      return this.api
+        .get<ApiAppointmentDto[]>(`/appointments?patientId=${encodeURIComponent(hastaId)}`)
+        .pipe(map((rows) => rows.map(mapApiAppointmentToRandevu)));
+    }
     return of(this.randevular.filter((r) => r.hastaId === hastaId));
   }
 
   getRandevularByTarih(tarih: Date): Observable<Randevu[]> {
     const iso = toIstanbulIsoDate(tarih);
+    if (this.appMode.isServerMode()) {
+      return this.api
+        .get<ApiAppointmentDto[]>(`/appointments?date=${encodeURIComponent(iso)}`)
+        .pipe(map((rows) => rows.map(mapApiAppointmentToRandevu)));
+    }
     return of(this.randevular.filter((r) => toIstanbulIsoDate(r.randevuTarihi) === iso));
   }
 
@@ -279,12 +318,34 @@ export class RandevuService {
       return throwError(() => new Error('Hasta, doktor, geçerli tarih ve saat zorunludur.'));
     }
 
+    const dateIso = toIstanbulIsoDate(tarih);
+
+    if (this.appMode.isServerMode()) {
+      return this.api
+        .post<ApiAppointmentDto>('/appointments', {
+          hastaId,
+          doktorId,
+          tarih: dateIso,
+          saat,
+          randevuTuru: randevu.randevuTuru || 'İlk Muayene',
+          oncelik: randevu.oncelik || 'Normal',
+          sikayet: randevu.sikayet,
+          notlar: randevu.notlar,
+        })
+        .pipe(
+          map(mapApiAppointmentToRandevu),
+          tap((created) => {
+            this.randevular = [created, ...this.randevular.filter((r) => r.id !== created.id)];
+            this.randevularSubject.next([...this.randevular]);
+          })
+        );
+    }
+
     const hasta = this.hastaService.getSnapshot().find((h) => h.id === hastaId);
     if (!hasta || hasta.aktif === false) {
       return throwError(() => new Error('Geçersiz veya pasif hasta için randevu oluşturulamaz.'));
     }
 
-    const dateIso = toIstanbulIsoDate(tarih);
     const todayIso = todayIstanbulIso();
     if (dateIso < todayIso) {
       return throwError(() => new Error('Geçmiş tarihe randevu oluşturulamaz.'));
@@ -325,6 +386,27 @@ export class RandevuService {
   }
 
   randevuGuncelle(id: string, guncellenenVeri: Partial<Randevu>): Observable<Randevu> {
+    if (this.appMode.isServerMode()) {
+      const payload: Record<string, unknown> = {
+        durum: guncellenenVeri.durum,
+        sikayet: guncellenenVeri.sikayet,
+        notlar: guncellenenVeri.notlar,
+        saat: guncellenenVeri.randevuSaati,
+      };
+      if (guncellenenVeri.randevuTarihi) {
+        payload['tarih'] = toIstanbulIsoDate(guncellenenVeri.randevuTarihi);
+      }
+      return this.api.patch<ApiAppointmentDto>(`/appointments/${encodeURIComponent(id)}`, payload).pipe(
+        map(mapApiAppointmentToRandevu),
+        tap((updated) => {
+          const idx = this.randevular.findIndex((r) => r.id === id);
+          if (idx >= 0) this.randevular[idx] = updated;
+          else this.randevular.unshift(updated);
+          this.randevularSubject.next([...this.randevular]);
+        })
+      );
+    }
+
     const index = this.randevular.findIndex((r) => r.id === id);
     if (index === -1) {
       return throwError(() => new Error('Randevu bulunamadı.'));
@@ -350,6 +432,23 @@ export class RandevuService {
   }
 
   randevuIptal(id: string, iptalNedeni?: string): Observable<boolean> {
+    if (this.appMode.isServerMode()) {
+      return this.api
+        .post<{ ok: boolean }>(`/appointments/${encodeURIComponent(id)}/cancel`, {
+          iptalNedeni: iptalNedeni || 'Kullanıcı tarafından iptal edildi',
+        })
+        .pipe(
+          tap(() => {
+            const idx = this.randevular.findIndex((r) => r.id === id);
+            if (idx >= 0) {
+              this.randevular[idx] = { ...this.randevular[idx], durum: 'İptal' };
+              this.randevularSubject.next([...this.randevular]);
+            }
+          }),
+          map(() => true)
+        );
+    }
+
     const index = this.randevular.findIndex((r) => r.id === id);
     if (index === -1) return of(false);
     if (this.randevular[index].durum === 'Tamamlandı') {
@@ -377,10 +476,29 @@ export class RandevuService {
   }
 
   getMuayenelerByHasta(hastaId: string): Observable<Muayene[]> {
+    if (this.appMode.isServerMode()) {
+      return this.api
+        .get<ApiExaminationDto[]>(`/patients/${encodeURIComponent(hastaId)}/examinations`)
+        .pipe(map((rows) => rows.map(mapApiExaminationToMuayene)));
+    }
     return of(this.muayeneler.filter((m) => m.hastaId === hastaId));
   }
 
   muayeneKaydet(muayene: Partial<Muayene>): Observable<Muayene> {
+    if (this.appMode.isServerMode()) {
+      return this.api
+        .post<ApiExaminationDto>('/examinations', {
+          hastaId: muayene.hastaId,
+          randevuId: muayene.randevuId || undefined,
+          sikayet: muayene.sikayet || '',
+          fizikMuayene: muayene.fizikMuayene || '',
+          tani: muayene.tani || '',
+          tedavi: muayene.tedavi || '',
+          notlar: muayene.notlar || '',
+        })
+        .pipe(map(mapApiExaminationToMuayene));
+    }
+
     if (!muayene.hastaId || !muayene.doktorId) {
       return throwError(() => new Error('Muayene kaydı için geçerli hastaId ve doktorId zorunludur.'));
     }
@@ -417,6 +535,22 @@ export class RandevuService {
   }
 
   getPoliklinikler(): Observable<Poliklinik[]> {
+    if (this.appMode.isServerMode()) {
+      return this.api
+        .get<Array<{ id: string; ad: string; kod: string; aciklama?: string; aktif?: boolean }>>('/departments')
+        .pipe(
+          map((depts) =>
+            depts.map((d) => ({
+              id: d.id,
+              adi: d.ad,
+              kod: d.kod,
+              aciklama: d.aciklama || '',
+              aktif: d.aktif !== false,
+              doktorlar: [],
+            }))
+          )
+        );
+    }
     return of(this.poliklinikler);
   }
 
@@ -479,11 +613,30 @@ export class RandevuService {
    * Deterministic slot calculation based on doctor working hours & existing non-cancelled appointments.
    * No Math.random().
    */
-  getMusaitSlotlar(poliklinikId: string, tarih: Date): Observable<RandevuSlot[]> {
+  getMusaitSlotlar(poliklinikId: string, tarih: Date, doktorId?: string): Observable<RandevuSlot[]> {
     const dateIso = toIstanbulIsoDate(tarih);
     const todayIso = todayIstanbulIso();
     if (!dateIso || dateIso < todayIso) {
       return of([]);
+    }
+
+    if (this.appMode.isServerMode()) {
+      const targetDoc = doktorId || 'doc_ahmet';
+      return this.api
+        .get<Array<{ saat: string; musait: boolean; doktorId: string; doktorAdi: string }>>(
+          `/appointments/slots?doctorId=${encodeURIComponent(targetDoc)}&date=${encodeURIComponent(dateIso)}`
+        )
+        .pipe(
+          map((slots) =>
+            slots.map((s) => ({
+              tarih,
+              saat: s.saat,
+              musait: s.musait,
+              doktorId: s.doktorId,
+              doktorAdi: s.doktorAdi,
+            }))
+          )
+        );
     }
 
     const pol = this.poliklinikler.find((p) => p.id === poliklinikId || p.kod === poliklinikId) ?? this.poliklinikler[0];

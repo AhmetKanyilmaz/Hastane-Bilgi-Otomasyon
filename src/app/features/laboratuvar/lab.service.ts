@@ -1,9 +1,17 @@
 import { Injectable, inject } from '@angular/core';
 import { BehaviorSubject, Observable, of, throwError } from 'rxjs';
+import { map, tap } from 'rxjs/operators';
 import { LabIslem, LabSonuc } from '../../models/laboratuvar.model';
 import { AuthService } from '../../services/auth.service';
 import { FaturalandirmaService } from '../faturalama/faturalama.service';
 import { DemoRepositoryService } from '../../core/data/demo-repository.service';
+import { AppModeService } from '../../core/runtime/app-mode.service';
+import { ApiClientService } from '../../core/runtime/api-client.service';
+import {
+  ApiLabOrderDto,
+  mapApiLabOrderToLabIslem,
+  mapApiLabOrderToLabSonuc,
+} from '../../core/api/hbys-dto.mapper';
 import { generateSecureId } from '../../core/utils/format-tr.util';
 
 const DEMO_LAB_ORDERS_KEY = 'lab_orders';
@@ -22,6 +30,8 @@ const ALLOWED_LAB_TRANSITIONS: Record<string, string[]> = {
 })
 export class LabService {
   private readonly demoRepo = inject(DemoRepositoryService);
+  private readonly appMode = inject(AppModeService);
+  private readonly api = inject(ApiClientService);
   private readonly authService = inject(AuthService);
   private readonly faturalandirmaService = inject(FaturalandirmaService);
 
@@ -31,8 +41,14 @@ export class LabService {
   public selectedIslem$ = this.selectedIslemSubject.asObservable();
 
   constructor() {
-    this.hydrate();
-    this.demoRepo.onReset$.subscribe(() => this.hydrate());
+    if (this.appMode.isDemoMode()) {
+      this.hydrate();
+    }
+    this.demoRepo.onReset$.subscribe(() => {
+      if (this.appMode.isDemoMode()) {
+        this.hydrate();
+      }
+    });
   }
 
   private buildInitialOrders(): LabIslem[] {
@@ -145,15 +161,39 @@ export class LabService {
     this.demoRepo.write(DEMO_LAB_RESULTS_KEY, this.labSonuclari);
   }
 
+  private fetchServerLabOrders(): Observable<ApiLabOrderDto[]> {
+    return this.api.get<ApiLabOrderDto[]>('/lab/orders').pipe(
+      tap((dtos) => {
+        this.labIslemleri = dtos.map(mapApiLabOrderToLabIslem);
+        this.labSonuclari = dtos
+          .map(mapApiLabOrderToLabSonuc)
+          .filter((s): s is LabSonuc => s !== null);
+      })
+    );
+  }
+
   getBekleyenIslemler(): Observable<LabIslem[]> {
+    if (this.appMode.isServerMode()) {
+      return this.fetchServerLabOrders().pipe(
+        map(() =>
+          this.labIslemleri.filter((islem) => ['Bekliyor', 'Örnek Alındı', 'İşlemde'].includes(islem.durum))
+        )
+      );
+    }
     return of(this.labIslemleri.filter((islem) => ['Bekliyor', 'Örnek Alındı', 'İşlemde'].includes(islem.durum)));
   }
 
   getTumIslemler(): Observable<LabIslem[]> {
+    if (this.appMode.isServerMode()) {
+      return this.fetchServerLabOrders().pipe(map(() => [...this.labIslemleri]));
+    }
     return of([...this.labIslemleri]);
   }
 
   getIslemDetay(islemId: string): Observable<LabIslem | null> {
+    if (this.appMode.isServerMode()) {
+      return this.getTumIslemler().pipe(map((list) => list.find((i) => i.id === islemId) || null));
+    }
     return of(this.labIslemleri.find((i) => i.id === islemId) || null);
   }
 
@@ -162,6 +202,20 @@ export class LabService {
   }
 
   updateIslemDurum(islemId: string, yeniDurum: string): Observable<boolean> {
+    if (this.appMode.isServerMode()) {
+      return this.api
+        .patch<{ id: string; durum: string }>(`/lab/orders/${encodeURIComponent(islemId)}/status`, {
+          durum: yeniDurum,
+        })
+        .pipe(
+          tap(() => {
+            const target = this.labIslemleri.find((i) => i.id === islemId);
+            if (target) target.durum = yeniDurum as LabIslem['durum'];
+          }),
+          map(() => true)
+        );
+    }
+
     if (!this.authService.isAuthenticated() || !this.authService.hasPermission('lab:process')) {
       return of(false);
     }
@@ -238,6 +292,44 @@ export class LabService {
   }
 
   saveSonuc(islemId: string, sonucData: { sonuclar?: LabSonuc['sonuclar']; doktorYorumu?: string; kritikDegerler?: string[]; referansAraligi?: string }): Observable<LabSonuc> {
+    const sonuclar = Array.isArray(sonucData.sonuclar) ? sonucData.sonuclar : [];
+    if (sonuclar.length === 0) {
+      return throwError(() => new Error('En az bir test sonucu parametresi girilmelidir.'));
+    }
+
+    if (this.appMode.isServerMode()) {
+      return this.api
+        .post<{ id: string; orderId: string; durum: string }>(`/lab/orders/${encodeURIComponent(islemId)}/result`, {
+          sonuclar,
+          doktorYorumu: sonucData.doktorYorumu || '',
+        })
+        .pipe(
+          map((res) => {
+            const islem = this.labIslemleri.find((i) => i.id === islemId);
+            const activeUser = this.authService.getCurrentUser();
+            const created: LabSonuc = {
+              id: res.id,
+              istemId: islemId,
+              hastaId: islem?.hastaId || '',
+              testAdi: islem?.testAdi || '',
+              kategori: islem?.kategori || 'Biyokimya',
+              ornekTarihi: islem?.istenmeTarihi || new Date(),
+              sonucTarihi: new Date(),
+              sonuclar,
+              doktorYorumu: sonucData.doktorYorumu || '',
+              laborantId: activeUser?.id || '',
+              laborant: activeUser?.name || '',
+              durum: 'Onay Bekliyor',
+              kritikDegerler: sonucData.kritikDegerler || [],
+              referansAraligi: sonucData.referansAraligi || '',
+            };
+            this.labSonuclari = [created, ...this.labSonuclari.filter((s) => s.id !== created.id)];
+            if (islem) islem.durum = 'Tamamlandı';
+            return created;
+          })
+        );
+    }
+
     if (!this.authService.isAuthenticated() || !this.authService.hasPermission('lab:process')) {
       return throwError(() => new Error('Laboratuvar sonucu girmek için yetkili oturum zorunludur.'));
     }
@@ -248,10 +340,6 @@ export class LabService {
     }
     if (islem.durum === 'Onaylandı') {
       return throwError(() => new Error('Onaylanmış laboratuvar sonucu doğrudan değiştirilemez.'));
-    }
-    const sonuclar = Array.isArray(sonucData.sonuclar) ? sonucData.sonuclar : [];
-    if (sonuclar.length === 0) {
-      return throwError(() => new Error('En az bir test sonucu parametresi girilmelidir.'));
     }
 
     const activeUser = this.authService.getCurrentUser()!;
@@ -279,6 +367,20 @@ export class LabService {
   }
 
   onaylaServic(sonucId: string): Observable<boolean> {
+    if (this.appMode.isServerMode()) {
+      return this.api.post<{ ok: boolean }>(`/lab/results/${encodeURIComponent(sonucId)}/approve`, {}).pipe(
+        tap(() => {
+          const sonuc = this.labSonuclari.find((s) => s.id === sonucId);
+          if (sonuc) {
+            sonuc.durum = 'Onaylandı';
+            const ord = this.labIslemleri.find((i) => i.id === sonuc.istemId || i.istemId === sonuc.istemId);
+            if (ord) ord.durum = 'Onaylandı';
+          }
+        }),
+        map(() => true)
+      );
+    }
+
     // Strictly require authenticated user with lab:approve (no null bypass!)
     if (!this.authService.isAuthenticated() || !this.authService.hasPermission('lab:approve')) {
       return of(false);
@@ -314,11 +416,14 @@ export class LabService {
   }
 
   getSonuclar(): Observable<LabSonuc[]> {
+    if (this.appMode.isServerMode()) {
+      return this.fetchServerLabOrders().pipe(map(() => [...this.labSonuclari]));
+    }
     return of([...this.labSonuclari]);
   }
 
   getLabIslemleri(): Observable<LabIslem[]> {
-    return of([...this.labIslemleri]);
+    return this.getTumIslemler();
   }
 
   getTestParametreleri(testAdi: string): Array<{ parametre: string; birim: string; referansMin: number; referansMax: number }> {

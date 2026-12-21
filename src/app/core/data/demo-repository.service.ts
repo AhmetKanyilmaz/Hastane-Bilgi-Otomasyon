@@ -19,10 +19,16 @@ export class DemoRepositoryService {
 
   /**
    * Reads a persisted demo collection from localStorage (isolated under hbys_demo_v1:*).
-   * In server mode, demo storage is strictly isolated and never accessed.
+   * In Server Mode, demo storage is strictly forbidden and throws immediately to prevent
+   * silent fallback to synthetic seed data.
    */
   public read<T>(collectionKey: string, fallback: () => T): T {
-    if (!this.appMode.isDemoMode() || !isPlatformBrowser(this.platformId)) {
+    if (this.appMode.isServerMode()) {
+      throw new Error(
+        `DemoRepositoryService.read('${collectionKey}') cannot be called in Server Mode. Use ApiClientService.`
+      );
+    }
+    if (!isPlatformBrowser(this.platformId)) {
       return fallback();
     }
     try {
@@ -39,7 +45,12 @@ export class DemoRepositoryService {
   }
 
   public write<T>(collectionKey: string, value: T): void {
-    if (!this.appMode.isDemoMode() || !isPlatformBrowser(this.platformId)) {
+    if (this.appMode.isServerMode()) {
+      throw new Error(
+        `DemoRepositoryService.write('${collectionKey}') cannot be called in Server Mode. Use ApiClientService.`
+      );
+    }
+    if (!isPlatformBrowser(this.platformId)) {
       return;
     }
     try {

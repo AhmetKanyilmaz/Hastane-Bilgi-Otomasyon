@@ -1,9 +1,13 @@
 import { Injectable, inject } from '@angular/core';
 import { BehaviorSubject, Observable, of } from 'rxjs';
+import { map, tap } from 'rxjs/operators';
 import { Fatura, FaturaItem, OdemeKaydi, SGKBildirim, MaliRapor } from '../../models/fatura.model';
 import { HastaService } from '../hasta/hasta.service';
 import { AuthService } from '../../services/auth.service';
 import { DemoRepositoryService } from '../../core/data/demo-repository.service';
+import { AppModeService } from '../../core/runtime/app-mode.service';
+import { ApiClientService } from '../../core/runtime/api-client.service';
+import { ApiInvoiceDto, mapApiInvoiceToFatura } from '../../core/api/hbys-dto.mapper';
 import { generateSecureId, tryToKurus } from '../../core/utils/format-tr.util';
 
 const DEMO_INVOICES_KEY = 'invoices';
@@ -29,6 +33,8 @@ export interface ServiceCatalogEntry {
 })
 export class FaturalandirmaService {
   private readonly demoRepo = inject(DemoRepositoryService);
+  private readonly appMode = inject(AppModeService);
+  private readonly api = inject(ApiClientService);
   private readonly hastaService = inject(HastaService);
   private readonly authService = inject(AuthService);
 
@@ -60,8 +66,14 @@ export class FaturalandirmaService {
   ];
 
   constructor() {
-    this.hydrate();
-    this.demoRepo.onReset$.subscribe(() => this.hydrate());
+    if (this.appMode.isDemoMode()) {
+      this.hydrate();
+    }
+    this.demoRepo.onReset$.subscribe(() => {
+      if (this.appMode.isDemoMode()) {
+        this.hydrate();
+      }
+    });
   }
 
   private buildInitialInvoices(): Fatura[] {
@@ -156,14 +168,30 @@ export class FaturalandirmaService {
   }
 
   getFaturalar(): Observable<Fatura[]> {
+    if (this.appMode.isServerMode()) {
+      return this.api.get<ApiInvoiceDto[]>('/invoices').pipe(
+        map((rows) => rows.map(mapApiInvoiceToFatura)),
+        tap((mapped) => {
+          this.faturalar = mapped;
+        })
+      );
+    }
     return of([...this.faturalar]);
   }
 
   getBekleyenFaturalar(): Observable<Fatura[]> {
+    if (this.appMode.isServerMode()) {
+      return this.getFaturalar().pipe(
+        map((list) => list.filter((f) => f.durum === 'Bekliyor' || f.durum === 'Kısmen Ödendi'))
+      );
+    }
     return of(this.faturalar.filter((f) => f.durum === 'Bekliyor' || f.durum === 'Kısmen Ödendi'));
   }
 
   getFaturaDetay(faturaId: string): Observable<Fatura | null> {
+    if (this.appMode.isServerMode()) {
+      return this.getFaturalar().pipe(map((list) => list.find((f) => f.id === faturaId) || null));
+    }
     return of(this.faturalar.find((f) => f.id === faturaId) || null);
   }
 
@@ -172,6 +200,28 @@ export class FaturalandirmaService {
     items: FaturaItem[],
     hastaMeta?: { ad?: string; soyad?: string; tcKimlik?: string; sigortaTip?: 'SGK' | 'Özel' | 'Yok'; sigortaOrani?: number }
   ): Observable<Fatura> {
+    if (this.appMode.isServerMode()) {
+      return this.api
+        .post<ApiInvoiceDto>('/invoices', {
+          hastaId,
+          sigortaTipi: hastaMeta?.sigortaTip || 'Yok',
+          items: items.map((it) => ({
+            kod: it.kod || 'HZM001',
+            ad: it.ad,
+            kategori: it.kategori || 'Diğer',
+            miktar: Math.max(1, Math.round(it.miktar || 1)),
+            birimFiyatKurus: tryToKurus(it.birimFiyat),
+            referenceId: it.referenceId,
+          })),
+        })
+        .pipe(
+          map(mapApiInvoiceToFatura),
+          tap((created) => {
+            this.faturalar = [created, ...this.faturalar.filter((f) => f.id !== created.id)];
+          })
+        );
+    }
+
     const patient = this.hastaService.getSnapshot().find((h) => h.id === hastaId);
     const patientInfo = patient
       ? { ad: patient.ad, soyad: patient.soyad, tcKimlik: patient.tcKimlik }
@@ -205,20 +255,10 @@ export class FaturalandirmaService {
    * Kuruş-exact payment processing. Rejects negative, zero, NaN, overpayment, and cancelled invoices.
    */
   odemeAl(faturaId: string, tutar: number, odemeTipi: string, not?: string): Observable<boolean> {
-    const fatura = this.faturalar.find((f) => f.id === faturaId);
-    if (!fatura) return of(false);
-    if (fatura.durum === 'İptal' || fatura.durum === 'Ödendi') return of(false);
-
     if (typeof tutar !== 'number' || !Number.isFinite(tutar) || tutar <= 0) {
       return of(false);
     }
-
     const amountKurus = tryToKurus(tutar);
-    const remainingKurus = tryToKurus(fatura.kalanTutar);
-    if (!Number.isInteger(amountKurus) || amountKurus <= 0 || amountKurus > remainingKurus) {
-      return of(false);
-    }
-
     const normalizedMethod: OdemeKaydi['odemeTipi'] =
       odemeTipi === 'Kart' || odemeTipi === 'Kredi Kartı'
         ? 'Kredi Kartı'
@@ -227,6 +267,25 @@ export class FaturalandirmaService {
           : odemeTipi === 'Sigorta'
             ? 'Sigorta'
             : 'Nakit';
+
+    if (this.appMode.isServerMode()) {
+      return this.api
+        .post<{ paymentId: string }>(`/invoices/${encodeURIComponent(faturaId)}/payments`, {
+          amountKurus,
+          yontem: normalizedMethod,
+          not,
+        })
+        .pipe(map(() => true));
+    }
+
+    const fatura = this.faturalar.find((f) => f.id === faturaId);
+    if (!fatura) return of(false);
+    if (fatura.durum === 'İptal' || fatura.durum === 'Ödendi') return of(false);
+
+    const remainingKurus = tryToKurus(fatura.kalanTutar);
+    if (!Number.isInteger(amountKurus) || amountKurus <= 0 || amountKurus > remainingKurus) {
+      return of(false);
+    }
 
     const newPaidKurus = tryToKurus(fatura.odenentTutar) + amountKurus;
     fatura.odenentTutar = newPaidKurus / 100;
@@ -248,6 +307,12 @@ export class FaturalandirmaService {
   }
 
   faturaIptal(faturaId: string): Observable<boolean> {
+    if (this.appMode.isServerMode()) {
+      return this.api
+        .post<{ ok: boolean }>(`/invoices/${encodeURIComponent(faturaId)}/cancel`, {})
+        .pipe(map(() => true));
+    }
+
     const fatura = this.faturalar.find((f) => f.id === faturaId);
     if (!fatura || fatura.odenentTutar > 0) return of(false);
     fatura.durum = 'İptal';
@@ -279,6 +344,23 @@ export class FaturalandirmaService {
   }
 
   getHizmetKatalogu(): Observable<ServiceCatalogEntry[]> {
+    if (this.appMode.isServerMode()) {
+      return this.api
+        .get<Array<{ kod: string; ad: string; kategori: FaturaItem['kategori']; birimFiyatKurus: number; birimFiyat: number }>>(
+          '/service-catalog'
+        )
+        .pipe(
+          map((rows) =>
+            rows.map((r) => ({
+              kod: r.kod,
+              ad: r.ad,
+              kategori: r.kategori,
+              fiyat: r.birimFiyat,
+              fiyatKurus: r.birimFiyatKurus,
+            }))
+          )
+        );
+    }
     return of([...this.hizmetKatalogu]);
   }
 

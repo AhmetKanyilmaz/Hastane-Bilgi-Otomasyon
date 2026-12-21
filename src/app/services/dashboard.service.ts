@@ -1,6 +1,8 @@
 import { Injectable, inject } from '@angular/core';
 import { Observable, forkJoin, map, of } from 'rxjs';
 import { AuthService } from './auth.service';
+import { AppModeService } from '../core/runtime/app-mode.service';
+import { ApiClientService } from '../core/runtime/api-client.service';
 import { HastaService } from '../features/hasta/hasta.service';
 import { RandevuService } from '../features/poliklinik/randevu.service';
 import { LabService } from '../features/laboratuvar/lab.service';
@@ -42,6 +44,8 @@ export interface BolumPerformans {
 })
 export class DashboardService {
   private readonly authService = inject(AuthService);
+  private readonly appMode = inject(AppModeService);
+  private readonly api = inject(ApiClientService);
   private readonly hastaService = inject(HastaService);
   private readonly randevuService = inject(RandevuService);
   private readonly labService = inject(LabService);
@@ -55,6 +59,27 @@ export class DashboardService {
    * Never returns hardcoded fabricated numbers or unauthorized module data.
    */
   getIstatistikler(): Observable<DashboardIstatistik> {
+    if (this.appMode.isServerMode()) {
+      return this.api
+        .get<{
+          klinik?: { toplamHasta: number; bugunkuRandevu: number; bekleyenRandevu: number; aktifTetkik: number };
+          mali?: { toplamFaturaKurus: number; tahsilEdilenKurus: number; kalanBakiyeKurus: number };
+          stok?: { toplamKalem: number; kritikKalem: number };
+          ik?: { toplamPersonel: number; izinliPersonel: number };
+        }>('/dashboard/summary')
+        .pipe(
+          map((res) => ({
+            gunlukHasta: res.klinik ? Math.max(res.klinik.bugunkuRandevu, res.klinik.toplamHasta) : 0,
+            bekleyenRandevu: res.klinik?.bekleyenRandevu ?? 0,
+            aktifTetkik: res.klinik?.aktifTetkik ?? 0,
+            tamamlananIslem: 0,
+            gelirToplami: res.mali ? Math.round(res.mali.tahsilEdilenKurus) / 100 : 0,
+            kritikStokSayisi: res.stok?.kritikKalem,
+            izinliPersonelSayisi: res.ik?.izinliPersonel,
+          }))
+        );
+    }
+
     const canKlinik =
       this.authService.hasPermission('hasta:read') ||
       this.authService.hasPermission('muayene:write') ||

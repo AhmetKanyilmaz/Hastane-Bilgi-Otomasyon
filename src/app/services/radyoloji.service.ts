@@ -1,8 +1,12 @@
 import { Injectable, inject } from '@angular/core';
 import { Observable, of } from 'rxjs';
+import { map, tap } from 'rxjs/operators';
 import { AuthService } from './auth.service';
 import { FaturalandirmaService } from '../features/faturalama/faturalama.service';
 import { DemoRepositoryService } from '../core/data/demo-repository.service';
+import { AppModeService } from '../core/runtime/app-mode.service';
+import { ApiClientService } from '../core/runtime/api-client.service';
+import { ApiRadiologyOrderDto, mapApiRadOrderToRadyolojiIstek } from '../core/api/hbys-dto.mapper';
 import { generateSecureId } from '../core/utils/format-tr.util';
 import {
   RadyolojiIstek,
@@ -39,6 +43,8 @@ const ALLOWED_RAD_TRANSITIONS: Record<RadyolojiDurum, RadyolojiDurum[]> = {
 })
 export class RadyolojiService {
   private readonly demoRepo = inject(DemoRepositoryService);
+  private readonly appMode = inject(AppModeService);
+  private readonly api = inject(ApiClientService);
   private readonly authService = inject(AuthService);
   private readonly faturalandirmaService = inject(FaturalandirmaService);
 
@@ -110,8 +116,14 @@ export class RadyolojiService {
   ];
 
   constructor() {
-    this.hydrate();
-    this.demoRepo.onReset$.subscribe(() => this.hydrate());
+    if (this.appMode.isDemoMode()) {
+      this.hydrate();
+    }
+    this.demoRepo.onReset$.subscribe(() => {
+      if (this.appMode.isDemoMode()) {
+        this.hydrate();
+      }
+    });
   }
 
   private buildInitialOrders(): RadyolojiIstek[] {
@@ -198,14 +210,58 @@ export class RadyolojiService {
   }
 
   getRadyolojiIstekleri(): Observable<RadyolojiIstek[]> {
+    if (this.appMode.isServerMode()) {
+      return this.api.get<ApiRadiologyOrderDto[]>('/radiology/orders').pipe(
+        map((rows) => rows.map(mapApiRadOrderToRadyolojiIstek)),
+        tap((mapped) => {
+          this.radyolojiIstekleri = mapped;
+        })
+      );
+    }
     return of([...this.radyolojiIstekleri]);
   }
 
   getRadyolojiIstekById(id: string): Observable<RadyolojiIstek | undefined> {
+    if (this.appMode.isServerMode()) {
+      return this.getRadyolojiIstekleri().pipe(map((list) => list.find((i) => i.id === id)));
+    }
     return of(this.radyolojiIstekleri.find((i) => i.id === id));
   }
 
   radyolojiIstekEkle(istek: Partial<RadyolojiIstek>): Observable<RadyolojiIstek> {
+    if (this.appMode.isServerMode()) {
+      return this.api
+        .post<{ id: string; testAdi: string; durum: string }>('/orders', {
+          hastaId: istek.hastaId,
+          tip: 'Radyoloji',
+          kategori: String(istek.tetkikTuru || 'Radyoloji'),
+          testAdi: istek.tetkikAdi || '',
+          acilDurum: istek.oncelik === RadyolojiOncelik.ACIL,
+          doktorNotu: istek.klinikBilgi || istek.aciklama,
+        })
+        .pipe(
+          map((res) => ({
+            id: res.id,
+            hastaId: istek.hastaId || '',
+            hastaAdi: istek.hastaAdi || '',
+            hastaTcKimlik: istek.hastaTcKimlik || '',
+            doktorId: istek.doktorId || '',
+            doktorAdi: istek.doktorAdi || '',
+            poliklinikAdi: istek.poliklinikAdi || 'Radyoloji',
+            istekTarihi: new Date(),
+            istekSaati: new Date().toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' }),
+            tetkikTuru: istek.tetkikTuru || RadyolojiTetkikTuru.DIREKT_GRAFI,
+            tetkikAdi: res.testAdi,
+            klinikBilgi: istek.klinikBilgi || '',
+            onTani: istek.onTani || '',
+            oncelik: istek.oncelik || RadyolojiOncelik.NORMAL,
+            durum: RadyolojiDurum.ISTEK_VERILDI,
+            maliyet: istek.maliyet || 220,
+            odemeDurum: 'Bekliyor',
+          }))
+        );
+    }
+
     const yeniIstek: RadyolojiIstek = {
       id: generateSecureId('rad'),
       hastaId: istek.hastaId || '',
@@ -304,6 +360,16 @@ export class RadyolojiService {
   }
 
   saveRapor(id: string, raporBilgi: { bulgular: string; sonuc: string; oneriler?: string }): Observable<boolean> {
+    if (this.appMode.isServerMode()) {
+      return this.api
+        .post<{ id: string }>(`/radiology/orders/${encodeURIComponent(id)}/report`, {
+          bulgular: raporBilgi.bulgular,
+          sonuc: raporBilgi.sonuc,
+          oneriler: raporBilgi.oneriler || '',
+        })
+        .pipe(map(() => true));
+    }
+
     if (!this.authService.isAuthenticated() || !this.authService.hasPermission('radyoloji:process')) {
       return of(false);
     }
@@ -340,6 +406,12 @@ export class RadyolojiService {
   }
 
   onaylaRapor(id: string): Observable<boolean> {
+    if (this.appMode.isServerMode()) {
+      return this.api
+        .post<{ ok: boolean }>(`/radiology/orders/${encodeURIComponent(id)}/approve`, {})
+        .pipe(map(() => true));
+    }
+
     if (!this.authService.isAuthenticated() || !this.authService.hasPermission('radyoloji:approve')) {
       return of(false);
     }
@@ -372,6 +444,14 @@ export class RadyolojiService {
   }
 
   istekDurumGuncelle(id: string, durum: RadyolojiDurum): Observable<boolean> {
+    if (this.appMode.isServerMode()) {
+      return this.api
+        .patch<{ id: string; durum: string }>(`/radiology/orders/${encodeURIComponent(id)}/status`, {
+          durum,
+        })
+        .pipe(map(() => true));
+    }
+
     const requiresApproval = durum === RadyolojiDurum.RAPOR_TAMAMLANDI || durum === RadyolojiDurum.TESLIM_EDILDI;
     if (!this.authService.isAuthenticated()) {
       return of(false);

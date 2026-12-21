@@ -7,7 +7,7 @@ import { AppModeService } from './app-mode.service';
   providedIn: 'root',
 })
 export class ApiClientService {
-  private readonly http = inject(HttpClient);
+  private readonly http = inject(HttpClient, { optional: true });
   private readonly appMode = inject(AppModeService);
   private readonly csrfTokenSignal = signal<string>('');
 
@@ -20,12 +20,18 @@ export class ApiClientService {
   }
 
   public get<T>(path: string): Observable<T> {
+    if (!this.http) {
+      return throwError(() => new Error('HttpClient yapılandırılmamış.'));
+    }
     return this.http
       .get<T>(`${this.appMode.apiBaseUrl()}${path}`, { withCredentials: true })
       .pipe(catchError((err) => this.handleError(err)));
   }
 
   public post<T>(path: string, body: unknown, extraHeaders?: Record<string, string>): Observable<T> {
+    if (!this.http) {
+      return throwError(() => new Error('HttpClient yapılandırılmamış.'));
+    }
     return this.http
       .post<T>(`${this.appMode.apiBaseUrl()}${path}`, body, {
         withCredentials: true,
@@ -35,6 +41,9 @@ export class ApiClientService {
   }
 
   public patch<T>(path: string, body: unknown, extraHeaders?: Record<string, string>): Observable<T> {
+    if (!this.http) {
+      return throwError(() => new Error('HttpClient yapılandırılmamış.'));
+    }
     return this.http
       .patch<T>(`${this.appMode.apiBaseUrl()}${path}`, body, {
         withCredentials: true,

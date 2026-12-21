@@ -14,6 +14,7 @@ import { MatTabsModule } from '@angular/material/tabs';
 import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
 import { RouterModule } from '@angular/router';
 import { AuthService } from '../../services/auth.service';
+import { AppModeService } from '../../core/runtime/app-mode.service';
 import {
   ALL_PERMISSIONS,
   Permission,
@@ -51,6 +52,7 @@ import {
 })
 export class DashboardComponent implements OnInit {
   public readonly authService = inject(AuthService);
+  private readonly appMode = inject(AppModeService);
   private readonly dashboardService = inject(DashboardService);
   private readonly snackBar = inject(MatSnackBar);
 
@@ -141,9 +143,25 @@ export class DashboardComponent implements OnInit {
   }
 
   ngOnInit(): void {
-    this.dashboardService.getIstatistikler().subscribe((stats) => (this.istatistikler = stats));
-    this.dashboardService.getSonAktiviteler().subscribe((acts) => (this.sonAktiviteler = acts));
-    this.dashboardService.getBolumPerformansi().subscribe((perf) => (this.bolumPerformansi = perf));
+    this.dashboardService.getIstatistikler().subscribe({
+      next: (stats) => (this.istatistikler = stats),
+      error: (err: Error) => this.snackBar.open(err.message || 'Dashboard verileri yüklenemedi.', 'Tamam', { duration: 4000 }),
+    });
+    this.dashboardService.getSonAktiviteler().subscribe({
+      next: (acts) => (this.sonAktiviteler = acts),
+      error: () => {
+        // Activity feed error already surfaced if server unreachable
+      },
+    });
+    this.dashboardService.getBolumPerformansi().subscribe({
+      next: (perf) => (this.bolumPerformansi = perf),
+      error: () => {
+        // Department performance error surfaced via primary status banner
+      },
+    });
+    if (this.isAdmin && this.appMode.isServerMode()) {
+      this.authService.refreshAdminData();
+    }
   }
 
   // --- User CRUD ---
@@ -173,6 +191,26 @@ export class DashboardComponent implements OnInit {
   }
 
   saveUser(): void {
+    if (this.appMode.isServerMode()) {
+      const obs = this.editingUserId
+        ? this.authService.updateUserServer(this.editingUserId, this.userForm)
+        : this.authService.createUserServer(this.userForm);
+      obs.subscribe({
+        next: () => {
+          this.snackBar.open(
+            this.editingUserId ? 'Kullanıcı güncellendi.' : 'Yeni kullanıcı eklendi.',
+            'Tamam',
+            { duration: 3000 }
+          );
+          this.resetUserForm();
+        },
+        error: (err: Error) => {
+          this.snackBar.open(err.message || 'Kullanıcı kaydedilemedi.', 'Tamam', { duration: 4000 });
+        },
+      });
+      return;
+    }
+
     const result = this.editingUserId
       ? this.authService.updateUser(this.editingUserId, this.userForm)
       : this.authService.createUser(this.userForm);
@@ -191,6 +229,18 @@ export class DashboardComponent implements OnInit {
   }
 
   toggleUserStatus(user: User): void {
+    if (this.appMode.isServerMode()) {
+      this.authService.updateUserServer(user.id, { aktif: user.aktif === false }).subscribe({
+        next: () => {
+          this.snackBar.open(`${user.name} hesap durumu güncellendi.`, 'Tamam', { duration: 2500 });
+        },
+        error: (err: Error) => {
+          this.snackBar.open(err.message || 'İşlem engellendi.', 'Tamam', { duration: 4000 });
+        },
+      });
+      return;
+    }
+
     const result = this.authService.toggleUserActive(user.id);
     if (!result.ok) {
       this.snackBar.open(result.error || 'İşlem engellendi.', 'Tamam', { duration: 4000 });
@@ -232,6 +282,30 @@ export class DashboardComponent implements OnInit {
   }
 
   saveRole(): void {
+    if (this.appMode.isServerMode()) {
+      const obs = this.editingRoleId
+        ? this.authService.updateRoleServer(this.editingRoleId, {
+            label: this.roleForm.label,
+            defaultRoute: this.roleForm.defaultRoute,
+            permissions: this.roleForm.permissions,
+          })
+        : this.authService.createRoleServer(this.roleForm);
+      obs.subscribe({
+        next: () => {
+          this.snackBar.open(
+            this.editingRoleId ? 'Rol ve izinler güncellendi.' : 'Yeni rol oluşturuldu.',
+            'Tamam',
+            { duration: 3000 }
+          );
+          this.resetRoleForm();
+        },
+        error: (err: Error) => {
+          this.snackBar.open(err.message || 'Rol kaydedilemedi.', 'Tamam', { duration: 4000 });
+        },
+      });
+      return;
+    }
+
     const result = this.editingRoleId
       ? this.authService.updateRole(this.editingRoleId, {
           label: this.roleForm.label,

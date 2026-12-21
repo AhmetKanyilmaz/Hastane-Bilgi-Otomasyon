@@ -1,8 +1,21 @@
 import { Injectable, inject } from '@angular/core';
 import { BehaviorSubject, Observable, of, throwError } from 'rxjs';
+import { map, tap } from 'rxjs/operators';
 import { DemoRepositoryService } from '../core/data/demo-repository.service';
+import { AppModeService } from '../core/runtime/app-mode.service';
+import { ApiClientService } from '../core/runtime/api-client.service';
+import {
+  ApiStockItemDto,
+  ApiStockMovementDto,
+  ApiStockRequestDto,
+  ApiSupplierDto,
+  mapApiStockItemToStokKalemi,
+  mapApiStockMovementToStokHareketi,
+  mapApiStockRequestToTalepFormu,
+  mapApiSupplierToTedarikci,
+} from '../core/api/hbys-dto.mapper';
 import { AuthService } from './auth.service';
-import { generateSecureId, tryToKurus } from '../core/utils/format-tr.util';
+import { generateSecureId, toIstanbulIsoDate, tryToKurus } from '../core/utils/format-tr.util';
 
 export interface StokKalemi {
   id: string;
@@ -84,6 +97,8 @@ const DEMO_REQUESTS_KEY = 'stock_requests';
 })
 export class StokService {
   private readonly demoRepo = inject(DemoRepositoryService);
+  private readonly appMode = inject(AppModeService);
+  private readonly api = inject(ApiClientService);
   private readonly authService = inject(AuthService);
 
   private stokKalemleri: StokKalemi[] = [];
@@ -95,8 +110,14 @@ export class StokService {
   public readonly stokKalemleri$ = this.stokSubject.asObservable();
 
   constructor() {
-    this.hydrate();
-    this.demoRepo.onReset$.subscribe(() => this.hydrate());
+    if (this.appMode.isDemoMode()) {
+      this.hydrate();
+    }
+    this.demoRepo.onReset$.subscribe(() => {
+      if (this.appMode.isDemoMode()) {
+        this.hydrate();
+      }
+    });
   }
 
   private buildInitialSuppliers(): Tedarikci[] {
@@ -257,18 +278,51 @@ export class StokService {
   }
 
   getTedarikciler(): Observable<Tedarikci[]> {
+    if (this.appMode.isServerMode()) {
+      return this.api.get<ApiSupplierDto[]>('/stock/suppliers').pipe(
+        map((rows) => rows.map(mapApiSupplierToTedarikci)),
+        tap((mapped) => {
+          this.tedarikciler = mapped;
+        })
+      );
+    }
     return of([...this.tedarikciler]);
   }
 
   getStokKalemleri(): Observable<StokKalemi[]> {
+    if (this.appMode.isServerMode()) {
+      return this.api.get<ApiStockItemDto[]>('/stock/items').pipe(
+        map((rows) => rows.map(mapApiStockItemToStokKalemi)),
+        tap((mapped) => {
+          this.stokKalemleri = mapped;
+          this.stokSubject.next([...mapped]);
+        })
+      );
+    }
     return of([...this.stokKalemleri]);
   }
 
   getStokHareketleri(): Observable<StokHareketi[]> {
+    if (this.appMode.isServerMode()) {
+      return this.api.get<ApiStockMovementDto[]>('/stock/movements').pipe(
+        map((rows) => rows.map(mapApiStockMovementToStokHareketi)),
+        tap((mapped) => {
+          this.stokHareketleri = mapped;
+        })
+      );
+    }
     return of([...this.stokHareketleri]);
   }
 
   getTalepFormlari(): Observable<TalepFormu[]> {
+    if (this.appMode.isServerMode()) {
+      return this.api.get<ApiStockRequestDto[]>('/stock/requests').pipe(
+        map((rows) => rows.map(mapApiStockRequestToTalepFormu)),
+        tap((mapped) => {
+          this.talepFormlari = mapped;
+        })
+      );
+    }
     return of([...this.talepFormlari]);
   }
 
@@ -283,6 +337,34 @@ export class StokService {
     if (!kod || !ad || miktar < 0 || !Number.isFinite(birimFiyatKurus) || birimFiyatKurus < 0) {
       return throwError(() => new Error('Geçerli stok kodu, ürün adı ve negatif olmayan miktar/fiyat zorunludur.'));
     }
+
+    if (this.appMode.isServerMode()) {
+      return this.api
+        .post<ApiStockItemDto>('/stock/items', {
+          kod,
+          ad,
+          kategori: input.kategori || 'Genel',
+          marka: input.marka || '',
+          model: input.model || '',
+          birim: input.birim || 'Adet',
+          stokMiktari: miktar,
+          minStokSeviyesi: minSeviye,
+          maxStokSeviyesi: maxSeviye,
+          birimFiyatKurus,
+          sonKullanmaTarihi: input.sonKullanmaTarihi ? toIstanbulIsoDate(input.sonKullanmaTarihi) : undefined,
+          tedarikci: input.tedarikci || '',
+          rafNo: input.rafNo || '',
+          aciklama: input.aciklama || '',
+        })
+        .pipe(
+          map(mapApiStockItemToStokKalemi),
+          tap((created) => {
+            this.stokKalemleri = [created, ...this.stokKalemleri.filter((s) => s.id !== created.id)];
+            this.stokSubject.next([...this.stokKalemleri]);
+          })
+        );
+    }
+
     if (this.stokKalemleri.some((s) => s.kod.toUpperCase() === kod)) {
       return throwError(() => new Error('Bu stok kodu zaten kayıtlı.'));
     }
@@ -314,6 +396,22 @@ export class StokService {
   }
 
   stokGuncelle(id: string, patch: Partial<StokKalemi>): Observable<StokKalemi> {
+    if (this.appMode.isServerMode()) {
+      const payload: Record<string, unknown> = { ...patch };
+      if (patch.birimFiyat !== undefined) {
+        payload['birimFiyatKurus'] = tryToKurus(Number(patch.birimFiyat));
+      }
+      return this.api.patch<ApiStockItemDto>(`/stock/items/${encodeURIComponent(id)}`, payload).pipe(
+        map(mapApiStockItemToStokKalemi),
+        tap((updated) => {
+          const idx = this.stokKalemleri.findIndex((s) => s.id === id);
+          if (idx >= 0) this.stokKalemleri[idx] = updated;
+          else this.stokKalemleri.unshift(updated);
+          this.stokSubject.next([...this.stokKalemleri]);
+        })
+      );
+    }
+
     const idx = this.stokKalemleri.findIndex((s) => s.id === id);
     if (idx === -1) {
       return throwError(() => new Error('Stok kalemi bulunamadı.'));
@@ -354,6 +452,40 @@ export class StokService {
     belgeNo?: string;
     idempotencyKey?: string;
   }): Observable<StokHareketi> {
+    const miktar = Math.round(Number(input.miktar));
+    if (!Number.isInteger(miktar) || miktar <= 0) {
+      return throwError(() => new Error('Hareket miktarı pozitif tam sayı olmalıdır.'));
+    }
+
+    if (this.appMode.isServerMode()) {
+      const headers = input.idempotencyKey ? { 'X-Idempotency-Key': input.idempotencyKey } : undefined;
+      return this.api
+        .post<ApiStockMovementDto>(
+          '/stock/movements',
+          {
+            stokKalemiId: input.stokKalemiId,
+            hareketTipi: input.hareketTipi,
+            miktar,
+            aciklama: input.aciklama || '',
+            belgeNo: input.belgeNo,
+          },
+          headers
+        )
+        .pipe(
+          map(mapApiStockMovementToStokHareketi),
+          tap((mov) => {
+            this.stokHareketleri.unshift(mov);
+            const item = this.stokKalemleri.find((s) => s.id === input.stokKalemiId);
+            if (item) {
+              item.stokMiktari = mov.yeniMiktar;
+              item.toplamDeger = (mov.yeniMiktar * tryToKurus(item.birimFiyat)) / 100;
+              item.durum = mov.yeniMiktar <= item.minStokSeviyesi ? 'Kritik' : 'Aktif';
+              this.stokSubject.next([...this.stokKalemleri]);
+            }
+          })
+        );
+    }
+
     if (input.idempotencyKey && this.stokHareketleri.some((m) => m.idempotencyKey === input.idempotencyKey)) {
       return throwError(() => new Error('Bu stok hareketi daha önce işlenmiştir (mükerrer gönderim engellendi).'));
     }
@@ -361,11 +493,6 @@ export class StokService {
     const item = this.stokKalemleri.find((s) => s.id === input.stokKalemiId);
     if (!item) {
       return throwError(() => new Error('Stok kalemi bulunamadı.'));
-    }
-
-    const miktar = Math.round(Number(input.miktar));
-    if (!Number.isInteger(miktar) || miktar <= 0) {
-      return throwError(() => new Error('Hareket miktarı pozitif tam sayı olmalıdır.'));
     }
 
     const onceki = item.stokMiktari;
@@ -411,6 +538,24 @@ export class StokService {
     if (!kod || !unvan) {
       return throwError(() => new Error('Tedarikçi kodu ve ünvanı zorunludur.'));
     }
+    if (this.appMode.isServerMode()) {
+      return this.api
+        .post<ApiSupplierDto>('/stock/suppliers', {
+          kod,
+          unvan,
+          yetkiliKisi: input.yetkiliKisi || '',
+          telefon: input.telefon || '',
+          email: input.email || '',
+          adres: input.adres || '',
+          vergiNo: input.vergiNo || '',
+        })
+        .pipe(
+          map(mapApiSupplierToTedarikci),
+          tap((created) => {
+            this.tedarikciler.unshift(created);
+          })
+        );
+    }
     if (this.tedarikciler.some((t) => t.kod.toUpperCase() === kod)) {
       return throwError(() => new Error('Bu tedarikçi kodu zaten kayıtlı.'));
     }
@@ -434,6 +579,20 @@ export class StokService {
     if (!input.departman.trim() || !input.kalemleri.length) {
       return throwError(() => new Error('Departman ve en az bir talep kalemi zorunludur.'));
     }
+    if (this.appMode.isServerMode()) {
+      return this.api
+        .post<ApiStockRequestDto>('/stock/requests', {
+          departman: input.departman.trim(),
+          aciklama: input.aciklama || '',
+          kalemleri: input.kalemleri,
+        })
+        .pipe(
+          map(mapApiStockRequestToTalepFormu),
+          tap((created) => {
+            this.talepFormlari.unshift(created);
+          })
+        );
+    }
     const created: TalepFormu = {
       id: generateSecureId('req'),
       departman: input.departman.trim(),
@@ -449,6 +608,18 @@ export class StokService {
   }
 
   talepDurumGuncelle(id: string, durum: TalepFormu['durum']): Observable<boolean> {
+    if (this.appMode.isServerMode()) {
+      return this.api
+        .patch<ApiStockRequestDto>(`/stock/requests/${encodeURIComponent(id)}`, { durum })
+        .pipe(
+          tap((dto) => {
+            const mapped = mapApiStockRequestToTalepFormu(dto);
+            const idx = this.talepFormlari.findIndex((t) => t.id === id);
+            if (idx >= 0) this.talepFormlari[idx] = mapped;
+          }),
+          map(() => true)
+        );
+    }
     const req = this.talepFormlari.find((t) => t.id === id);
     if (!req) return of(false);
     req.durum = durum;

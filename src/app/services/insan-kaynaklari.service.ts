@@ -1,7 +1,18 @@
 import { Injectable, inject } from '@angular/core';
 import { BehaviorSubject, Observable, of, throwError } from 'rxjs';
+import { map, tap } from 'rxjs/operators';
 import { DemoRepositoryService } from '../core/data/demo-repository.service';
-import { generateSecureId, timeToMinutes, toIstanbulIsoDate } from '../core/utils/format-tr.util';
+import { AppModeService } from '../core/runtime/app-mode.service';
+import { ApiClientService } from '../core/runtime/api-client.service';
+import {
+  ApiEmployeeDto,
+  ApiLeaveDto,
+  ApiShiftDto,
+  mapApiEmployeeToPersonel,
+  mapApiLeaveToIzinTalebi,
+  mapApiShiftToVardiyaPlani,
+} from '../core/api/hbys-dto.mapper';
+import { generateSecureId, timeToMinutes, toIstanbulIsoDate, tryToKurus } from '../core/utils/format-tr.util';
 
 export interface Personel {
   id: string;
@@ -55,6 +66,8 @@ const DEMO_SHIFTS_KEY = 'hr_shifts';
 })
 export class InsanKaynaklariService {
   private readonly demoRepo = inject(DemoRepositoryService);
+  private readonly appMode = inject(AppModeService);
+  private readonly api = inject(ApiClientService);
 
   private personeller: Personel[] = [];
   private izinTalepleri: IzinTalebi[] = [];
@@ -64,8 +77,14 @@ export class InsanKaynaklariService {
   public readonly personeller$ = this.personelSubject.asObservable();
 
   constructor() {
-    this.hydrate();
-    this.demoRepo.onReset$.subscribe(() => this.hydrate());
+    if (this.appMode.isDemoMode()) {
+      this.hydrate();
+    }
+    this.demoRepo.onReset$.subscribe(() => {
+      if (this.appMode.isDemoMode()) {
+        this.hydrate();
+      }
+    });
   }
 
   private buildInitialEmployees(): Personel[] {
@@ -194,14 +213,39 @@ export class InsanKaynaklariService {
   }
 
   getPersoneller(): Observable<Personel[]> {
+    if (this.appMode.isServerMode()) {
+      return this.api.get<ApiEmployeeDto[]>('/hr/employees').pipe(
+        map((rows) => rows.map(mapApiEmployeeToPersonel)),
+        tap((mapped) => {
+          this.personeller = mapped;
+          this.personelSubject.next([...mapped]);
+        })
+      );
+    }
     return of([...this.personeller]);
   }
 
   getIzinTalepleri(): Observable<IzinTalebi[]> {
+    if (this.appMode.isServerMode()) {
+      return this.api.get<ApiLeaveDto[]>('/hr/leaves').pipe(
+        map((rows) => rows.map(mapApiLeaveToIzinTalebi)),
+        tap((mapped) => {
+          this.izinTalepleri = mapped;
+        })
+      );
+    }
     return of([...this.izinTalepleri]);
   }
 
   getVardiyaPlanlari(): Observable<VardiyaPlani[]> {
+    if (this.appMode.isServerMode()) {
+      return this.api.get<ApiShiftDto[]>('/hr/shifts').pipe(
+        map((rows) => rows.map(mapApiShiftToVardiyaPlani)),
+        tap((mapped) => {
+          this.vardiyaPlanlari = mapped;
+        })
+      );
+    }
     return of([...this.vardiyaPlanlari]);
   }
 
@@ -215,6 +259,35 @@ export class InsanKaynaklariService {
     if (!sicilNo || !ad || !soyad || !email || !Number.isFinite(maas) || maas < 0) {
       return throwError(() => new Error('Sicil no, ad, soyad, e-posta ve geçerli maaş zorunludur.'));
     }
+
+    if (this.appMode.isServerMode()) {
+      return this.api
+        .post<ApiEmployeeDto>('/hr/employees', {
+          sicilNo,
+          ad,
+          soyad,
+          telefon: (input.telefon || '').trim(),
+          email,
+          dogumTarihi: input.dogumTarihi ? toIstanbulIsoDate(input.dogumTarihi) : undefined,
+          cinsiyet: input.cinsiyet || 'Belirtilmedi',
+          adres: input.adres || '',
+          pozisyon: input.pozisyon || 'Personel',
+          departman: input.departman || 'Genel',
+          maasKurus: tryToKurus(maas),
+          iseBaslamaTarihi: input.iseBaslamaTarihi ? toIstanbulIsoDate(input.iseBaslamaTarihi) : undefined,
+          durum: input.durum || 'Aktif',
+          unvan: input.unvan || '',
+          deneyimYili: Math.max(0, Math.round(Number(input.deneyimYili ?? 0))),
+        })
+        .pipe(
+          map(mapApiEmployeeToPersonel),
+          tap((created) => {
+            this.personeller = [created, ...this.personeller.filter((p) => p.id !== created.id)];
+            this.personelSubject.next([...this.personeller]);
+          })
+        );
+    }
+
     if (this.personeller.some((p) => p.sicilNo.toUpperCase() === sicilNo)) {
       return throwError(() => new Error('Bu sicil numarası zaten kayıtlı.'));
     }
@@ -244,6 +317,22 @@ export class InsanKaynaklariService {
   }
 
   personelGuncelle(id: string, patch: Partial<Personel>): Observable<Personel> {
+    if (this.appMode.isServerMode()) {
+      const payload: Record<string, unknown> = { ...patch };
+      if (patch.maas !== undefined) {
+        payload['maasKurus'] = tryToKurus(Number(patch.maas));
+      }
+      return this.api.patch<ApiEmployeeDto>(`/hr/employees/${encodeURIComponent(id)}`, payload).pipe(
+        map(mapApiEmployeeToPersonel),
+        tap((updated) => {
+          const idx = this.personeller.findIndex((p) => p.id === id);
+          if (idx >= 0) this.personeller[idx] = updated;
+          else this.personeller.unshift(updated);
+          this.personelSubject.next([...this.personeller]);
+        })
+      );
+    }
+
     const idx = this.personeller.findIndex((p) => p.id === id);
     if (idx === -1) {
       return throwError(() => new Error('Personel bulunamadı.'));
@@ -269,10 +358,6 @@ export class InsanKaynaklariService {
     bitisTarihi: Date | string;
     aciklama?: string;
   }): Observable<IzinTalebi> {
-    const emp = this.personeller.find((p) => p.id === input.personelId);
-    if (!emp) {
-      return throwError(() => new Error('Personel bulunamadı.'));
-    }
     const start = new Date(input.baslangicTarihi);
     const end = new Date(input.bitisTarihi);
     if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
@@ -280,6 +365,28 @@ export class InsanKaynaklariService {
     }
     if (toIstanbulIsoDate(end) < toIstanbulIsoDate(start)) {
       return throwError(() => new Error('İzin bitiş tarihi başlangıç tarihinden önce olamaz.'));
+    }
+
+    if (this.appMode.isServerMode()) {
+      return this.api
+        .post<ApiLeaveDto>('/hr/leaves', {
+          personelId: input.personelId,
+          izinTipi: input.izinTipi || 'Yıllık İzin',
+          baslangicTarihi: toIstanbulIsoDate(start),
+          bitisTarihi: toIstanbulIsoDate(end),
+          aciklama: input.aciklama || '',
+        })
+        .pipe(
+          map(mapApiLeaveToIzinTalebi),
+          tap((created) => {
+            this.izinTalepleri.unshift(created);
+          })
+        );
+    }
+
+    const emp = this.personeller.find((p) => p.id === input.personelId);
+    if (!emp) {
+      return throwError(() => new Error('Personel bulunamadı.'));
     }
 
     const diffDays = Math.floor((Date.parse(toIstanbulIsoDate(end)) - Date.parse(toIstanbulIsoDate(start))) / 86_400_000) + 1;
@@ -302,6 +409,17 @@ export class InsanKaynaklariService {
   }
 
   izinDurumGuncelle(id: string, durum: 'Onaylandı' | 'Reddedildi'): Observable<boolean> {
+    if (this.appMode.isServerMode()) {
+      const action = durum === 'Onaylandı' ? 'approve' : 'reject';
+      return this.api.patch<{ ok: boolean }>(`/hr/leaves/${encodeURIComponent(id)}/${action}`, {}).pipe(
+        tap(() => {
+          const leave = this.izinTalepleri.find((i) => i.id === id);
+          if (leave) leave.durum = durum;
+        }),
+        map(() => true)
+      );
+    }
+
     const leave = this.izinTalepleri.find((i) => i.id === id);
     if (!leave) return of(false);
     leave.durum = durum;
@@ -322,14 +440,32 @@ export class InsanKaynaklariService {
     baslangicSaati: string;
     bitisSaati: string;
   }): Observable<VardiyaPlani> {
-    const emp = this.personeller.find((p) => p.id === input.personelId);
-    if (!emp) {
-      return throwError(() => new Error('Personel bulunamadı.'));
-    }
     const tarih = new Date(input.tarih);
     const dateIso = toIstanbulIsoDate(tarih);
     if (!dateIso) {
       return throwError(() => new Error('Geçersiz vardiya tarihi.'));
+    }
+
+    if (this.appMode.isServerMode()) {
+      return this.api
+        .post<ApiShiftDto>('/hr/shifts', {
+          personelId: input.personelId,
+          tarih: dateIso,
+          vardiya: input.vardiya,
+          baslangicSaati: input.baslangicSaati,
+          bitisSaati: input.bitisSaati,
+        })
+        .pipe(
+          map(mapApiShiftToVardiyaPlani),
+          tap((created) => {
+            this.vardiyaPlanlari.unshift(created);
+          })
+        );
+    }
+
+    const emp = this.personeller.find((p) => p.id === input.personelId);
+    if (!emp) {
+      return throwError(() => new Error('Personel bulunamadı.'));
     }
 
     const sMin = timeToMinutes(input.baslangicSaati);

@@ -11,6 +11,8 @@ import { LabService } from '../features/laboratuvar/lab.service';
 import { RadyolojiService } from './radyoloji.service';
 import { FaturalandirmaService } from '../features/faturalama/faturalama.service';
 import { AuthService } from './auth.service';
+import { AppModeService } from '../core/runtime/app-mode.service';
+import { ApiClientService } from '../core/runtime/api-client.service';
 import {
   generateSecureId,
   getTurkishDayName,
@@ -126,8 +128,30 @@ export class PoliklinikService {
   private readonly radyolojiService = inject(RadyolojiService);
   private readonly faturalandirmaService = inject(FaturalandirmaService);
   private readonly authService = inject(AuthService);
+  private readonly appMode = inject(AppModeService);
+  private readonly api = inject(ApiClientService);
 
   getPoliklinikler(): Observable<Poliklinik[]> {
+    if (this.appMode.isServerMode()) {
+      return this.api
+        .get<Array<{ id: string; ad: string; kod: string; aciklama?: string; aktif?: boolean }>>('/departments')
+        .pipe(
+          map((rows) =>
+            rows.map((r, idx) => ({
+              id: (idx + 1) as number,
+              ad: r.ad,
+              kod: r.kod,
+              aciklama: r.aciklama || '',
+              aktif: r.aktif !== false,
+              kat: '1. Kat',
+              odaSayisi: 4,
+              doktorSayisi: 1,
+              kategori: 'Dahili' as Poliklinik['kategori'],
+              renk: '#006064',
+            }))
+          )
+        );
+    }
     return of(POLIKLINIKLER);
   }
 
@@ -136,6 +160,48 @@ export class PoliklinikService {
   }
 
   getDoktorlar(): Observable<Doktor[]> {
+    if (this.appMode.isServerMode()) {
+      return this.api
+        .get<
+          Array<{
+            id: string;
+            ad: string;
+            soyad: string;
+            unvan: string;
+            uzmanlik: string;
+            departmanId: string;
+            departmanAdi: string;
+            aktif: boolean;
+            calismaSaatleri: Array<{ gun: string; baslangic: string; bitis: string; aktif: boolean }>;
+          }>
+        >('/doctors')
+        .pipe(
+          map((rows) =>
+            rows.map((d, idx) => ({
+              id: (idx + 1) as number,
+              serverId: d.id,
+              ad: d.ad,
+              soyad: d.soyad,
+              unvan: d.unvan,
+              tcKimlik: '***********',
+              telefon: '',
+              email: '',
+              poliklinikId: 1,
+              poliklinikAdi: d.departmanAdi,
+              uzmanlikAlani: d.uzmanlik,
+              deneyimYil: 10,
+              aktif: d.aktif,
+              diploma: [],
+              calismaSaatleri: (d.calismaSaatleri || []).map((cs) => ({
+                gun: cs.gun as Gun,
+                baslangic: cs.baslangic,
+                bitis: cs.bitis,
+                aktif: cs.aktif,
+              })),
+            })) as Doktor[]
+          )
+        );
+    }
     return of(this.doktorlar);
   }
 
@@ -302,6 +368,51 @@ export class PoliklinikService {
   getLabSonuclari(hastaId: string): Observable<Array<{ id: string; testAdi: string; tarih: Date; durum: string; sonuclar: Record<string, string> }>> {
     if (!hastaId) return of([]);
 
+    if (this.appMode.isServerMode()) {
+      return this.api
+        .get<{
+          labSonuclari: Array<{
+            id: string;
+            testAdi: string;
+            tarih: string;
+            durum: string;
+            sonuclar: Array<{ parametre: string; deger: string | number; birim?: string }>;
+          }>;
+          radyolojiRaporlari: Array<{
+            id: string;
+            tetkikAdi: string;
+            tarih: string;
+            durum: string;
+            sonuc: string;
+          }>;
+        }>(`/patients/${encodeURIComponent(hastaId)}/results`)
+        .pipe(
+          map((res) => {
+            const labList = (res.labSonuclari || []).map((s) => {
+              const sonuclarMap: Record<string, string> = {};
+              for (const item of s.sonuclar || []) {
+                sonuclarMap[item.parametre] = `${item.deger} ${item.birim || ''}`.trim();
+              }
+              return {
+                id: s.id,
+                testAdi: s.testAdi,
+                tarih: new Date(s.tarih),
+                durum: s.durum,
+                sonuclar: sonuclarMap,
+              };
+            });
+            const radList = (res.radyolojiRaporlari || []).map((r) => ({
+              id: r.id,
+              testAdi: `${r.tetkikAdi} (Radyoloji)`,
+              tarih: new Date(r.tarih),
+              durum: r.durum,
+              sonuclar: { Sonuç: r.sonuc || 'Raporlandı', Durum: r.durum },
+            }));
+            return [...labList, ...radList];
+          })
+        );
+    }
+
     const approvedLab = this.labService.getApprovedSonuclarByHasta(hastaId).map((s) => {
       const sonuclarMap: Record<string, string> = {};
       for (const item of s.sonuclar) {
@@ -349,14 +460,40 @@ export class PoliklinikService {
       return throwError(() => new Error('Tetkik istemi için geçerli bir hasta seçilmelidir.'));
     }
 
-    const patient = this.hastaService.getSnapshot().find((h) => h.id === hastaId);
-    if (!patient) {
-      return throwError(() => new Error('Belirtilen hasta kaydı bulunamadı.'));
-    }
-
     const testAdi = (istem.testAdi || '').trim();
     if (!testAdi) {
       return throwError(() => new Error('Tetkik adı zorunludur.'));
+    }
+
+    if (this.appMode.isServerMode()) {
+      return this.api
+        .post<{ id: string; tip: 'Laboratuvar' | 'Radyoloji'; testAdi: string; durum: string }>('/orders', {
+          hastaId,
+          muayeneId: istem.muayeneId || undefined,
+          tip: istem.tip || 'Laboratuvar',
+          kategori: istem.kategori || '',
+          testAdi,
+          acilDurum: istem.acilDurum || false,
+          doktorNotu: istem.doktorNotu,
+        })
+        .pipe(
+          map((res) => ({
+            id: res.id,
+            tip: res.tip,
+            kategori: istem.kategori || '',
+            testAdi: res.testAdi,
+            aciklama: istem.aciklama,
+            acilDurum: istem.acilDurum || false,
+            durum: 'Bekliyor' as const,
+            istenmeTarihi: new Date(),
+            doktorNotu: istem.doktorNotu,
+          }))
+        );
+    }
+
+    const patient = this.hastaService.getSnapshot().find((h) => h.id === hastaId);
+    if (!patient) {
+      return throwError(() => new Error('Belirtilen hasta kaydı bulunamadı.'));
     }
 
     const hastaAdi = istem.hastaAdi || `${patient.ad} ${patient.soyad}`;
@@ -416,6 +553,39 @@ export class PoliklinikService {
     if (!hastaId) {
       return throwError(() => new Error('Muayene kaydı için geçerli hasta ID zorunludur.'));
     }
+
+    if (this.appMode.isServerMode()) {
+      const taniStr = Array.isArray(muayene.tani) ? muayene.tani.join(', ') : String(muayene.tani || '');
+      return this.api
+        .post<{ id: string; randevuId?: string | null; hastaId: string; doktorId: string; tarih: string }>('/examinations', {
+          hastaId,
+          randevuId: muayene.randevuId || undefined,
+          sikayet: muayene.sikayet || '',
+          fizikMuayene: muayene.fizikMuayene || '',
+          tani: taniStr,
+          tedavi: muayene.tedavi || '',
+          notlar: muayene.notlar || '',
+        })
+        .pipe(
+          map((res) => ({
+            id: res.id,
+            randevuId: res.randevuId || '',
+            hastaId: res.hastaId,
+            doktorId: res.doktorId,
+            tarih: new Date(res.tarih),
+            sikayet: muayene.sikayet || '',
+            fizikMuayene: muayene.fizikMuayene || '',
+            tani: muayene.tani || [],
+            tedavi: muayene.tedavi || '',
+            ilaclar: muayene.ilaclar || [],
+            istemler: muayene.istemler || [],
+            kontrolTarihi: muayene.kontrolTarihi,
+            notlar: muayene.notlar,
+            durum: 'Tamamlandı' as const,
+          }))
+        );
+    }
+
     const patient = this.hastaService.getSnapshot().find((h) => h.id === hastaId);
     if (!patient) {
       return throwError(() => new Error('Belirtilen hasta kaydı bulunamadı.'));

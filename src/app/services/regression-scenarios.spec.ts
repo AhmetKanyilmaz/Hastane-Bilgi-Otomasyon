@@ -321,8 +321,9 @@ describe('PHASE 10 — Comprehensive 18 Regression Scenarios', () => {
     expect(appMode.isServerMode()).toBeTrue();
     expect(appMode.isDemoMode()).toBeFalse();
 
-    // Writing to DemoRepository in server mode is a no-op
-    demoRepo.write('isolation_test', { secret: true });
+    // Reading/writing to DemoRepository in server mode throws immediately (no silent fallback)
+    expect(() => demoRepo.write('isolation_test', { secret: true })).toThrowError(/Server Mode/i);
+    expect(() => demoRepo.read('isolation_test', () => ({ secret: true }))).toThrowError(/Server Mode/i);
     expect(localStorage.getItem('hbys_demo_v1:isolation_test')).toBeNull();
 
     // Server connection error must NOT fall back to demo mode

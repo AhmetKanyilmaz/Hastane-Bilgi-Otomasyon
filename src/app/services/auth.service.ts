@@ -326,6 +326,99 @@ export class AuthService {
 
   // --- Admin User & Role CRUD (Service-level admin:manage protection enforced) ---
 
+  public refreshAdminData(): void {
+    if (!this.appMode.isServerMode() || !this.apiClient || !this.hasPermission('admin:manage')) {
+      return;
+    }
+    this.apiClient.get<User[]>('/admin/users').subscribe({
+      next: (users) => this.usersSignal.set(users),
+    });
+    this.apiClient.get<RoleDefinition[]>('/admin/roles').subscribe({
+      next: (roles) => {
+        const map: Record<string, RoleDefinition> = {};
+        for (const r of roles) {
+          map[r.id] = r;
+        }
+        this.rolesSignal.set(map);
+      },
+    });
+    this.apiClient
+      .get<Array<{ id: string; timestamp: string; actor: string; action: string; target: string; status: 'Başarılı' | 'Engellendi' }>>(
+        '/admin/audit-logs'
+      )
+      .subscribe({
+        next: (logs) =>
+          this.auditLogs.set(
+            logs.map((l) => ({
+              id: l.id,
+              timestamp: new Date(l.timestamp),
+              actor: l.actor,
+              action: l.action,
+              target: l.target,
+              status: l.status,
+            }))
+          ),
+      });
+  }
+
+  public createUserServer(input: {
+    name: string;
+    email: string;
+    password?: string;
+    department: string;
+    role: UserRole;
+    roles?: UserRole[];
+    aktif?: boolean;
+  }): Observable<AdminActionResult> {
+    if (!this.apiClient) return throwError(() => new Error('HTTP istemcisi yapılandırılmamış.'));
+    return this.apiClient.post<User>('/admin/users', input).pipe(
+      tap(() => this.refreshAdminData()),
+      map(() => ({ ok: true }))
+    );
+  }
+
+  public updateUserServer(
+    id: string,
+    patch: {
+      name?: string;
+      email?: string;
+      department?: string;
+      role?: UserRole;
+      roles?: UserRole[];
+      aktif?: boolean;
+    }
+  ): Observable<AdminActionResult> {
+    if (!this.apiClient) return throwError(() => new Error('HTTP istemcisi yapılandırılmamış.'));
+    return this.apiClient.patch<User>(`/admin/users/${encodeURIComponent(id)}`, patch).pipe(
+      tap(() => this.refreshAdminData()),
+      map(() => ({ ok: true }))
+    );
+  }
+
+  public createRoleServer(input: {
+    id: string;
+    label: string;
+    defaultRoute: string;
+    permissions: Permission[];
+  }): Observable<AdminActionResult> {
+    if (!this.apiClient) return throwError(() => new Error('HTTP istemcisi yapılandırılmamış.'));
+    return this.apiClient.post<RoleDefinition>('/admin/roles', input).pipe(
+      tap(() => this.refreshAdminData()),
+      map(() => ({ ok: true }))
+    );
+  }
+
+  public updateRoleServer(
+    roleId: string,
+    patch: { label?: string; defaultRoute?: string; permissions?: Permission[] }
+  ): Observable<AdminActionResult> {
+    if (!this.apiClient) return throwError(() => new Error('HTTP istemcisi yapılandırılmamış.'));
+    return this.apiClient.patch<RoleDefinition>(`/admin/roles/${encodeURIComponent(roleId)}`, patch).pipe(
+      tap(() => this.refreshAdminData()),
+      map(() => ({ ok: true }))
+    );
+  }
+
   private ensureAdminManage(actionLabel: string): AdminActionResult | null {
     if (!this.isAuthenticated() || !this.hasPermission('admin:manage')) {
       this.recordAudit(actionLabel, 'Yetkisiz Erişim', 'Engellendi');
@@ -342,6 +435,9 @@ export class AuthService {
     roles?: UserRole[];
     aktif?: boolean;
   }): AdminActionResult {
+    if (this.appMode.isServerMode()) {
+      return { ok: false, error: 'Sunucu modunda createUserServer() kullanılmalıdır.' };
+    }
     const denied = this.ensureAdminManage('Kullanıcı Ekleme');
     if (denied) return denied;
 
@@ -381,6 +477,9 @@ export class AuthService {
       aktif?: boolean;
     }
   ): AdminActionResult {
+    if (this.appMode.isServerMode()) {
+      return { ok: false, error: 'Sunucu modunda updateUserServer() kullanılmalıdır.' };
+    }
     const denied = this.ensureAdminManage('Kullanıcı Güncelleme');
     if (denied) return denied;
 
@@ -446,6 +545,9 @@ export class AuthService {
     defaultRoute: string;
     permissions: Permission[];
   }): AdminActionResult {
+    if (this.appMode.isServerMode()) {
+      return { ok: false, error: 'Sunucu modunda createRoleServer() kullanılmalıdır.' };
+    }
     const denied = this.ensureAdminManage('Rol Oluşturma');
     if (denied) return denied;
 
@@ -475,6 +577,9 @@ export class AuthService {
     roleId: string,
     patch: { label?: string; defaultRoute?: string; permissions?: Permission[] }
   ): AdminActionResult {
+    if (this.appMode.isServerMode()) {
+      return { ok: false, error: 'Sunucu modunda updateRoleServer() kullanılmalıdır.' };
+    }
     const denied = this.ensureAdminManage('Rol Güncelleme');
     if (denied) return denied;
 
