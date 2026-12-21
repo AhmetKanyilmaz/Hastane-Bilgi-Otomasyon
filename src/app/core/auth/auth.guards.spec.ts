@@ -8,7 +8,7 @@ describe('Auth & RBAC Guards', () => {
   let authService: AuthService;
 
   beforeEach(() => {
-    localStorage.removeItem('currentUser');
+    localStorage.clear();
     TestBed.configureTestingModule({
       providers: [provideZonelessChangeDetection(), provideRouter([])],
     });
@@ -16,7 +16,7 @@ describe('Auth & RBAC Guards', () => {
   });
 
   afterEach(() => {
-    localStorage.removeItem('currentUser');
+    localStorage.clear();
   });
 
   it('authGuard should redirect unauthenticated users to /login with returnUrl', () => {

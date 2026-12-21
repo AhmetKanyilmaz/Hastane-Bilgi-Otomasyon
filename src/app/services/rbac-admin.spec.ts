@@ -9,7 +9,7 @@ describe('PHASE 06.2 — 12 Roles, Admin CRUD, Multi-Role & Dynamic Permissions'
   let authService: AuthService;
 
   beforeEach(() => {
-    localStorage.removeItem('currentUser');
+    localStorage.clear();
     TestBed.configureTestingModule({
       providers: [provideZonelessChangeDetection(), provideRouter([])],
     });
@@ -17,7 +17,7 @@ describe('PHASE 06.2 — 12 Roles, Admin CRUD, Multi-Role & Dynamic Permissions'
   });
 
   afterEach(() => {
-    localStorage.removeItem('currentUser');
+    localStorage.clear();
   });
 
   it('should enforce positive and negative route access for all 12 roles including least-privilege admin', () => {
@@ -120,9 +120,16 @@ describe('PHASE 06.2 — 12 Roles, Admin CRUD, Multi-Role & Dynamic Permissions'
     authService.login({ email: 'denetci@hastane.com', password: '123456' }).subscribe();
     expect(authService.canAccessRoute('/raporlama')).toBeTrue();
     expect(authService.canAccessRoute('/mali-isler')).toBeFalse();
+    expect(authService.canAccessRoute('/bilinmeyen-rota')).toBeFalse();
+
+    // Yetkisiz kullanıcı (denetci) rol güncelleyememeli
+    expect(authService.updateRole('denetci', { permissions: ['rapor:view', 'fatura:manage'] }).ok).toBeFalse();
 
     // Admin rol iznini güncellediğinde rota erişimi anında yansımalı
+    authService.login({ email: 'admin@hastane.com', password: '123456' }).subscribe();
     expect(authService.updateRole('denetci', { permissions: ['rapor:view', 'fatura:manage'] }).ok).toBeTrue();
+
+    authService.login({ email: 'denetci@hastane.com', password: '123456' }).subscribe();
     expect(authService.canAccessRoute('/mali-isler')).toBeTrue();
   });
 });

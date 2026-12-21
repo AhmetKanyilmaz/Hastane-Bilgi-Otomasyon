@@ -9,7 +9,7 @@ describe('PHASE 06.3 — RaporlamaService (Dynamic Calculation, Filtering & RBAC
   let raporlamaService: RaporlamaService;
 
   beforeEach(() => {
-    localStorage.removeItem('currentUser');
+    localStorage.clear();
     TestBed.configureTestingModule({
       providers: [provideZonelessChangeDetection(), provideRouter([])],
     });
@@ -18,7 +18,7 @@ describe('PHASE 06.3 — RaporlamaService (Dynamic Calculation, Filtering & RBAC
   });
 
   afterEach(() => {
-    localStorage.removeItem('currentUser');
+    localStorage.clear();
   });
 
   it('should scope doktor to clinical reports only and block financial/HR/stock data & CSV export', (done) => {

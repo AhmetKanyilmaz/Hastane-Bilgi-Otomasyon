@@ -18,7 +18,7 @@ describe('PHASE 06.1 — Cross-Module Clinical Workflow Integration', () => {
   let faturaService: FaturalandirmaService;
 
   beforeEach(() => {
-    localStorage.removeItem('currentUser');
+    localStorage.clear();
     TestBed.configureTestingModule({
       providers: [provideZonelessChangeDetection(), provideRouter([])],
     });
@@ -31,7 +31,7 @@ describe('PHASE 06.1 — Cross-Module Clinical Workflow Integration', () => {
   });
 
   afterEach(() => {
-    localStorage.removeItem('currentUser');
+    localStorage.clear();
   });
 
   it('should execute full E2E flow: Hasta -> Randevu -> Muayene -> Istem -> Lab/Rad -> Onay -> Doktor Kontrol -> Fatura -> Tahsilat', (done) => {

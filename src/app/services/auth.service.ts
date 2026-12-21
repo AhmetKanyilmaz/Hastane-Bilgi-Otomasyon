@@ -1,6 +1,6 @@
-import { Injectable, signal, computed, Inject, PLATFORM_ID } from '@angular/core';
+import { Injectable, signal, computed, Inject, PLATFORM_ID, inject } from '@angular/core';
 import { Router } from '@angular/router';
-import { BehaviorSubject, Observable, of, throwError } from 'rxjs';
+import { BehaviorSubject, Observable, of, throwError, map, tap, catchError } from 'rxjs';
 import { User, LoginRequest, AuthResponse } from '../models/user.model';
 import { isPlatformBrowser } from '@angular/common';
 import {
@@ -15,6 +15,9 @@ import {
   isValidUserRole,
   getEffectiveRoles,
 } from '../core/auth/rbac.config';
+import { AppModeService } from '../core/runtime/app-mode.service';
+import { DemoRepositoryService } from '../core/data/demo-repository.service';
+import { ApiClientService } from '../core/runtime/api-client.service';
 
 export interface AdminAuditLog {
   id: string;
@@ -30,16 +33,33 @@ export interface AdminActionResult {
   error?: string;
 }
 
+interface ServerAuthResponse {
+  user: User;
+  permissions: Permission[];
+  csrfToken: string;
+  expiresAt?: string;
+}
+
+const DEMO_USERS_KEY = 'auth_users';
+const DEMO_ROLES_KEY = 'auth_roles';
+const DEMO_AUDIT_KEY = 'auth_audit';
+const DEMO_SESSION_KEY = 'auth_current_user_id';
+
 @Injectable({
   providedIn: 'root',
 })
 export class AuthService {
+  private readonly appMode = inject(AppModeService);
+  private readonly demoRepo = inject(DemoRepositoryService);
+  private readonly apiClient = inject(ApiClientService, { optional: true });
+
   private currentUserSubject = new BehaviorSubject<User | null>(null);
   public currentUser$ = this.currentUserSubject.asObservable();
   public currentUser = signal<User | null>(null);
+  public serverPermissionsSignal = signal<Permission[] | null>(null);
   public isLoggedIn = computed(() => this.currentUser() !== null);
 
-  private initialUsers: User[] = [
+  private readonly initialUsers: User[] = [
     { id: '1', name: 'Dr. Ahmet Yılmaz', role: 'doktor', aktif: true, email: 'dr.ahmet@hastane.com', department: 'Dahiliye', specialization: 'İç Hastalıkları' },
     { id: '2', name: 'Ayşe Kaya', role: 'laborant', aktif: true, email: 'ayse.kaya@hastane.com', department: 'Laboratuvar' },
     { id: '3', name: 'Mehmet Demir', role: 'mali_personel', aktif: true, email: 'mehmet.demir@hastane.com', department: 'Mali İşler' },
@@ -54,7 +74,21 @@ export class AuthService {
     { id: '12', name: 'Burak Koç', role: 'depo_sorumlusu', aktif: true, email: 'burak.koc@hastane.com', department: 'Merkez Depo' },
   ];
 
-  public usersSignal = signal<User[]>([...this.initialUsers]);
+  public usersSignal = signal<User[]>([]);
+  public rolesSignal = signal<Record<string, RoleDefinition>>({});
+  public auditLogs = signal<AdminAuditLog[]>([]);
+
+  constructor(
+    private router: Router,
+    @Inject(PLATFORM_ID) private platformId: object
+  ) {
+    this.hydrateFromCurrentMode();
+    this.demoRepo.onReset$.subscribe(() => {
+      if (this.appMode.isDemoMode()) {
+        this.hydrateDemoState();
+      }
+    });
+  }
 
   private buildInitialRoles(): Record<string, RoleDefinition> {
     const map: Record<string, RoleDefinition> = {};
@@ -70,30 +104,87 @@ export class AuthService {
     return map;
   }
 
-  public rolesSignal = signal<Record<string, RoleDefinition>>(this.buildInitialRoles());
-  public auditLogs = signal<AdminAuditLog[]>([
-    {
-      id: 'log-init-1',
-      timestamp: new Date(),
-      actor: 'Sistem',
-      action: 'RBAC Başlatıldı',
-      target: '12 Rol • İşlem Bazlı İzin Matrisi',
-      status: 'Başarılı',
-    },
-  ]);
+  private buildInitialAuditLogs(): AdminAuditLog[] {
+    return [
+      {
+        id: 'log-init-1',
+        timestamp: new Date(),
+        actor: 'Sistem',
+        action: 'RBAC Başlatıldı',
+        target: '12 Rol • İşlem Bazlı İzin Matrisi',
+        status: 'Başarılı',
+      },
+    ];
+  }
 
-  constructor(
-    private router: Router,
-    @Inject(PLATFORM_ID) private platformId: object
-  ) {
-    this.loadUserFromStorage();
+  public hydrateFromCurrentMode(): void {
+    if (this.appMode.isServerMode()) {
+      // Server mode: never trust or load localStorage user/role state
+      this.usersSignal.set([]);
+      this.rolesSignal.set(this.buildInitialRoles());
+      this.auditLogs.set([]);
+      this.serverPermissionsSignal.set(null);
+      this.clearInMemorySession();
+      this.restoreServerSession();
+      return;
+    }
+    this.hydrateDemoState();
+  }
+
+  private hydrateDemoState(): void {
+    this.serverPermissionsSignal.set(null);
+    this.usersSignal.set(this.demoRepo.read<User[]>(DEMO_USERS_KEY, () => this.initialUsers.map((u) => ({ ...u }))));
+    this.rolesSignal.set(
+      this.demoRepo.read<Record<string, RoleDefinition>>(DEMO_ROLES_KEY, () => this.buildInitialRoles())
+    );
+    this.auditLogs.set(this.demoRepo.read<AdminAuditLog[]>(DEMO_AUDIT_KEY, () => this.buildInitialAuditLogs()));
+    this.loadDemoSession();
+  }
+
+  private restoreServerSession(): void {
+    if (!isPlatformBrowser(this.platformId) || !this.apiClient) return;
+    this.apiClient.get<ServerAuthResponse>('/auth/me').subscribe({
+      next: (res) => {
+        this.appMode.clearServerError();
+        this.apiClient?.setCsrfToken(res.csrfToken);
+        this.serverPermissionsSignal.set(res.permissions);
+        this.currentUser.set(res.user);
+        this.currentUserSubject.next(res.user);
+      },
+      error: () => {
+        this.clearInMemorySession();
+      },
+    });
   }
 
   login(credentials: LoginRequest): Observable<AuthResponse> {
-    const user = this.usersSignal().find((u) => u.email === credentials.email);
+    if (this.appMode.isServerMode()) {
+      if (!this.apiClient) {
+        return throwError(() => new Error('HTTP istemcisi yapılandırılmamış.'));
+      }
+      return this.apiClient.post<ServerAuthResponse>('/auth/login', credentials).pipe(
+        tap((res) => {
+          this.appMode.clearServerError();
+          this.apiClient?.setCsrfToken(res.csrfToken);
+          this.serverPermissionsSignal.set(res.permissions);
+          this.currentUser.set(res.user);
+          this.currentUserSubject.next(res.user);
+        }),
+        map((res) => ({
+          user: res.user,
+          token: 'http-only-session-cookie',
+          expiresIn: 28800,
+        })),
+        catchError((err) => throwError(() => err))
+      );
+    }
+
+    // Demo Mode only (synthetic local data)
+    const email = credentials.email.trim().toLowerCase();
+    const user = this.usersSignal().find((u) => (u.email || '').toLowerCase() === email);
 
     if (!user || credentials.password !== '123456') {
-      return throwError(() => new Error('Invalid credentials'));
+      return throwError(() => new Error('Geçersiz e-posta veya şifre.'));
     }
 
     if (user.aktif === false) {
@@ -102,27 +193,55 @@ export class AuthService {
 
     const response: AuthResponse = {
       user,
-      token: 'mock-jwt-token',
+      token: 'demo-local-session',
       expiresIn: 3600,
     };
-    this.setCurrentUser(user);
+    this.setDemoCurrentUser(user);
     return of(response);
   }
 
   logout(): void {
+    if (this.appMode.isServerMode()) {
+      this.apiClient?.post('/auth/logout', {}).subscribe({
+        complete: () => this.apiClient?.clearCsrfToken(),
+        error: () => this.apiClient?.clearCsrfToken(),
+      });
+      this.clearInMemorySession();
+      this.router.navigate(['/login']);
+      return;
+    }
+
+    this.demoRepo.remove(DEMO_SESSION_KEY);
     if (isPlatformBrowser(this.platformId)) {
       localStorage.removeItem('currentUser');
     }
-    this.currentUser.set(null);
-    this.currentUserSubject.next(null);
+    this.clearInMemorySession();
     this.router.navigate(['/login']);
   }
 
   getCurrentUser(): User | null {
-    return this.currentUserSubject.value;
+    const active = this.currentUserSubject.value;
+    if (!active) return null;
+
+    // In Demo Mode, always validate live active status and live role assignments against usersSignal
+    if (this.appMode.isDemoMode()) {
+      const live = this.usersSignal().find((u) => u.id === active.id);
+      if (live) {
+        if (live.aktif === false) {
+          this.demoRepo.remove(DEMO_SESSION_KEY);
+          this.clearInMemorySession();
+          return null;
+        }
+        return live;
+      }
+    }
+    return active;
   }
 
   getDemoUsers(): User[] {
+    if (this.appMode.isServerMode()) {
+      return [];
+    }
     return [...this.usersSignal()];
   }
 
@@ -131,7 +250,7 @@ export class AuthService {
   }
 
   isAuthenticated(): boolean {
-    return this.currentUserSubject.value !== null;
+    return this.getCurrentUser() !== null;
   }
 
   getUserRoles(user: User | null = this.getCurrentUser()): UserRole[] {
@@ -149,6 +268,13 @@ export class AuthService {
   }
 
   getUserPermissions(user: User | null = this.getCurrentUser()): Permission[] {
+    if (!user) return [];
+    if (this.appMode.isServerMode() && user.id === this.currentUser()?.id) {
+      const serverPerms = this.serverPermissionsSignal();
+      if (serverPerms) {
+        return [...serverPerms];
+      }
+    }
     const roles = this.getUserRoles(user);
     const roleMap = this.rolesSignal();
     const perms = roles.flatMap((role) => roleMap[role]?.permissions ?? []);
@@ -170,13 +296,17 @@ export class AuthService {
     if (roles.length === 0) return false;
 
     const normalized = routePath.startsWith('/') ? routePath : `/${routePath}`;
+    if (normalized === '/unauthorized') {
+      return true;
+    }
     if (normalized === '/dashboard') {
       return roles.some((r) => r !== 'hasta');
     }
 
     const requiredPerms = ROUTE_REQUIRED_PERMISSIONS[normalized];
+    // Deny-by-default for unknown or unmapped routes
     if (!requiredPerms || requiredPerms.length === 0) {
-      return true;
+      return false;
     }
 
     const userPerms = this.getUserPermissions(user);
@@ -194,7 +324,15 @@ export class AuthService {
     return this.rolesSignal()[role]?.label ?? (ROLE_LABELS[role as BuiltInRole] || role);
   }
 
-  // --- Admin User & Role CRUD (In-Memory Demo) ---
+  // --- Admin User & Role CRUD (Service-level admin:manage protection enforced) ---
+
+  private ensureAdminManage(actionLabel: string): AdminActionResult | null {
+    if (!this.isAuthenticated() || !this.hasPermission('admin:manage')) {
+      this.recordAudit(actionLabel, 'Yetkisiz Erişim', 'Engellendi');
+      return { ok: false, error: 'Bu işlem için Sistem Yönetimi (admin:manage) yetkisi zorunludur.' };
+    }
+    return null;
+  }
 
   createUser(input: {
     name: string;
@@ -204,6 +342,9 @@ export class AuthService {
     roles?: UserRole[];
     aktif?: boolean;
   }): AdminActionResult {
+    const denied = this.ensureAdminManage('Kullanıcı Ekleme');
+    if (denied) return denied;
+
     const email = input.email.trim().toLowerCase();
     if (!input.name.trim() || !email) {
       return { ok: false, error: 'Ad ve e-posta zorunludur.' };
@@ -214,7 +355,7 @@ export class AuthService {
 
     const extras = (input.roles ?? []).filter((r) => r !== input.role);
     const created: User = {
-      id: `usr-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+      id: `usr_${crypto.randomUUID().replace(/-/g, '').slice(0, 12)}`,
       name: input.name.trim(),
       email,
       department: input.department.trim() || 'Genel',
@@ -224,6 +365,7 @@ export class AuthService {
     };
 
     this.usersSignal.update((list) => [created, ...list]);
+    this.demoRepo.write(DEMO_USERS_KEY, this.usersSignal());
     this.recordAudit('Kullanıcı Eklendi', `${created.name} (${this.getRoleDisplayName(created.role)})`, 'Başarılı');
     return { ok: true };
   }
@@ -239,6 +381,9 @@ export class AuthService {
       aktif?: boolean;
     }
   ): AdminActionResult {
+    const denied = this.ensureAdminManage('Kullanıcı Güncelleme');
+    if (denied) return denied;
+
     const existing = this.usersSignal().find((u) => u.id === id);
     if (!existing) {
       return { ok: false, error: 'Kullanıcı bulunamadı.' };
@@ -273,14 +418,23 @@ export class AuthService {
     };
 
     this.usersSignal.update((list) => list.map((u) => (u.id === id ? updated : u)));
+    this.demoRepo.write(DEMO_USERS_KEY, this.usersSignal());
+
     if (this.currentUser()?.id === id) {
-      this.setCurrentUser(updated);
+      if (updated.aktif === false) {
+        this.logout();
+      } else {
+        this.setDemoCurrentUser(updated);
+      }
     }
     this.recordAudit('Kullanıcı Güncellendi', `${updated.name} (${updated.aktif ? 'Aktif' : 'Pasif'})`, 'Başarılı');
     return { ok: true };
   }
 
   toggleUserActive(id: string): AdminActionResult {
+    const denied = this.ensureAdminManage('Kullanıcı Durum Değişikliği');
+    if (denied) return denied;
+
     const existing = this.usersSignal().find((u) => u.id === id);
     if (!existing) return { ok: false, error: 'Kullanıcı bulunamadı.' };
     return this.updateUser(id, { aktif: existing.aktif === false });
@@ -292,6 +446,9 @@ export class AuthService {
     defaultRoute: string;
     permissions: Permission[];
   }): AdminActionResult {
+    const denied = this.ensureAdminManage('Rol Oluşturma');
+    if (denied) return denied;
+
     const id = input.id.trim().toLowerCase().replace(/[^a-z0-9_]/g, '_');
     if (!id || !input.label.trim()) {
       return { ok: false, error: 'Rol kodu ve adı zorunludur.' };
@@ -309,6 +466,7 @@ export class AuthService {
     };
 
     this.rolesSignal.update((map) => ({ ...map, [id]: def }));
+    this.demoRepo.write(DEMO_ROLES_KEY, this.rolesSignal());
     this.recordAudit('Rol Oluşturuldu', `${def.label} (${def.permissions.length} izin)`, 'Başarılı');
     return { ok: true };
   }
@@ -317,6 +475,9 @@ export class AuthService {
     roleId: string,
     patch: { label?: string; defaultRoute?: string; permissions?: Permission[] }
   ): AdminActionResult {
+    const denied = this.ensureAdminManage('Rol Güncelleme');
+    if (denied) return denied;
+
     const existing = this.rolesSignal()[roleId];
     if (!existing) {
       return { ok: false, error: 'Rol bulunamadı.' };
@@ -335,6 +496,7 @@ export class AuthService {
     };
 
     this.rolesSignal.update((map) => ({ ...map, [roleId]: updated }));
+    this.demoRepo.write(DEMO_ROLES_KEY, this.rolesSignal());
     this.recordAudit('Rol Güncellendi', `${updated.label} (${updated.permissions.length} izin)`, 'Başarılı');
     return { ok: true };
   }
@@ -342,36 +504,48 @@ export class AuthService {
   private recordAudit(action: string, target: string, status: 'Başarılı' | 'Engellendi'): void {
     const actor = this.currentUser()?.name || 'Sistem';
     this.auditLogs.update((logs) => [
-      { id: `log-${Date.now()}-${Math.floor(Math.random() * 1000)}`, timestamp: new Date(), actor, action, target, status },
-      ...logs.slice(0, 29),
+      {
+        id: `log_${crypto.randomUUID().replace(/-/g, '').slice(0, 12)}`,
+        timestamp: new Date(),
+        actor,
+        action,
+        target,
+        status,
+      },
+      ...logs.slice(0, 49),
     ]);
+    this.demoRepo.write(DEMO_AUDIT_KEY, this.auditLogs());
   }
 
-  private setCurrentUser(user: User): void {
-    if (isPlatformBrowser(this.platformId)) {
-      localStorage.setItem('currentUser', JSON.stringify(user));
-    }
+  private clearInMemorySession(): void {
+    this.currentUser.set(null);
+    this.currentUserSubject.next(null);
+    this.serverPermissionsSignal.set(null);
+  }
+
+  private setDemoCurrentUser(user: User): void {
+    if (!this.appMode.isDemoMode()) return;
+    this.demoRepo.write(DEMO_SESSION_KEY, user.id);
     this.currentUser.set(user);
     this.currentUserSubject.next(user);
   }
 
-  private loadUserFromStorage(): void {
-    if (isPlatformBrowser(this.platformId)) {
-      const userJson = localStorage.getItem('currentUser');
-      if (userJson) {
-        try {
-          const user = JSON.parse(userJson);
-          if (user && typeof user.id === 'string' && typeof user.name === 'string' && isValidUserRole(user.role)) {
-            this.currentUser.set(user);
-            this.currentUserSubject.next(user);
-          } else {
-            localStorage.removeItem('currentUser');
-          }
-        } catch (error) {
-          console.error('Error parsing user from storage:', error);
-          localStorage.removeItem('currentUser');
-        }
-      }
+  private loadDemoSession(): void {
+    if (!this.appMode.isDemoMode() || !isPlatformBrowser(this.platformId)) {
+      return;
+    }
+    const savedId = this.demoRepo.read<string | null>(DEMO_SESSION_KEY, () => null);
+    if (!savedId) {
+      this.clearInMemorySession();
+      return;
+    }
+    const matched = this.usersSignal().find((u) => u.id === savedId);
+    if (matched && matched.aktif !== false && isValidUserRole(matched.role)) {
+      this.currentUser.set(matched);
+      this.currentUserSubject.next(matched);
+    } else {
+      this.demoRepo.remove(DEMO_SESSION_KEY);
+      this.clearInMemorySession();
     }
   }
 }
