@@ -1,15 +1,24 @@
 import { provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
 import { PoliklinikService } from './poliklinik.service';
 import { DashboardService } from './dashboard.service';
 import { InsanKaynaklariService } from './insan-kaynaklari.service';
 import { StokService } from './stok.service';
+import { AuthService } from './auth.service';
 
 describe('Consolidated Domain Services', () => {
   beforeEach(() => {
+    localStorage.clear();
     TestBed.configureTestingModule({
-      providers: [provideZonelessChangeDetection()],
+      providers: [provideZonelessChangeDetection(), provideRouter([])],
     });
+    const auth = TestBed.inject(AuthService);
+    auth.login({ email: 'dr.ahmet@hastane.com', password: '123456' }).subscribe();
+  });
+
+  afterEach(() => {
+    localStorage.clear();
   });
 
   it('PoliklinikService should serve both randevu slots and doktor-ekrani clinical data', (done) => {

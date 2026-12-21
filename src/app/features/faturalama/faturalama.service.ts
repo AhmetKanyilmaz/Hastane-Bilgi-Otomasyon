@@ -1,322 +1,320 @@
 import { Injectable, inject } from '@angular/core';
 import { BehaviorSubject, Observable, of } from 'rxjs';
-import { Fatura, FaturaItem, SGKBildirim, MaliRapor } from '../../models/fatura.model';
+import { Fatura, FaturaItem, OdemeKaydi, SGKBildirim, MaliRapor } from '../../models/fatura.model';
 import { HastaService } from '../hasta/hasta.service';
+import { AuthService } from '../../services/auth.service';
+import { DemoRepositoryService } from '../../core/data/demo-repository.service';
+import { generateSecureId, tryToKurus } from '../../core/utils/format-tr.util';
+
+const DEMO_INVOICES_KEY = 'invoices';
+const DEMO_BILLING_REFS_KEY = 'billing_refs';
+const DEMO_SGK_KEY = 'sgk_demo_notifications';
+
+export interface DemoInsuranceRules {
+  SGK: number;
+  Özel: number;
+  Yok: number;
+}
+
+export interface ServiceCatalogEntry {
+  kod: string;
+  ad: string;
+  fiyat: number;
+  fiyatKurus: number;
+  kategori: FaturaItem['kategori'];
+}
 
 @Injectable({
-  providedIn: 'root'
+  providedIn: 'root',
 })
 export class FaturalandirmaService {
-  
-  private billableActionsSubject = new BehaviorSubject<any[]>([]);
-  public billableActions$ = this.billableActionsSubject.asObservable();
+  private readonly demoRepo = inject(DemoRepositoryService);
   private readonly hastaService = inject(HastaService);
-  private readonly processedActionRefs = new Set<string>();
+  private readonly authService = inject(AuthService);
 
-  private mockFaturalar: Fatura[] = [
-    {
-      id: '1',
-      faturaNo: 'FTR-2024-001',
-      hastaId: '1',
-      hasta: {
-        ad: 'Ahmet',
-        soyad: 'Yılmaz',
-        tcKimlik: '12345678901'
-      },
-      tarih: new Date('2024-01-17T09:00:00'),
-      durum: 'Bekliyor',
-      items: [
-        {
-          id: '1',
-          kod: 'MUY001',
-          ad: 'Dahiliye Muayenesi',
-          miktar: 1,
-          birimFiyat: 150.00,
-          toplam: 150.00,
-          kategori: 'Muayene'
-        },
-        {
-          id: '2',
-          kod: 'LAB001',
-          ad: 'Tam Kan Sayımı',
-          miktar: 1,
-          birimFiyat: 45.00,
-          toplam: 45.00,
-          kategori: 'Test'
-        },
-        {
-          id: '3',
-          kod: 'LAB002',
-          ad: 'Biyokimya Paneli',
-          miktar: 1,
-          birimFiyat: 120.00,
-          toplam: 120.00,
-          kategori: 'Test'
-        }
-      ],
-      toplamTutar: 315.00,
-      odenentTutar: 0,
-      kalanTutar: 315.00,
-      sigorta: {
-        tip: 'SGK',
-        orani: 80,
-        tutari: 252.00
-      }
-    },
-    {
-      id: '2',
-      faturaNo: 'FTR-2024-002',
-      hastaId: '2',
-      hasta: {
-        ad: 'Fatma',
-        soyad: 'Demir',
-        tcKimlik: '98765432109'
-      },
-      tarih: new Date('2024-01-17T10:30:00'),
-      durum: 'Ödendi',
-      items: [
-        {
-          id: '1',
-          kod: 'MUY001',
-          ad: 'Dahiliye Muayenesi',
-          miktar: 1,
-          birimFiyat: 150.00,
-          toplam: 150.00,
-          kategori: 'Muayene'
-        },
-        {
-          id: '2',
-          kod: 'LAB003',
-          ad: 'İdrar Analizi',
-          miktar: 1,
-          birimFiyat: 35.00,
-          toplam: 35.00,
-          kategori: 'Test'
-        }
-      ],
-      toplamTutar: 185.00,
-      odenentTutar: 185.00,
-      kalanTutar: 0,
-      sigorta: {
-        tip: 'Özel',
-        orani: 100,
-        tutari: 185.00
-      },
-      odemeTipi: 'Kredi Kartı'
-    },
-    {
-      id: '3',
-      faturaNo: 'FTR-2024-003',
-      hastaId: '3',
-      hasta: {
-        ad: 'Mehmet',
-        soyad: 'Kaya',
-        tcKimlik: '11223344556'
-      },
-      tarih: new Date('2024-01-17T11:15:00'),
-      durum: 'Bekliyor',
-      items: [
-        {
-          id: '1',
-          kod: 'MUY002',
-          ad: 'Üroloji Muayenesi',
-          miktar: 1,
-          birimFiyat: 180.00,
-          toplam: 180.00,
-          kategori: 'Muayene'
-        },
-        {
-          id: '2',
-          kod: 'LAB004',
-          ad: 'PSA Testi',
-          miktar: 1,
-          birimFiyat: 85.00,
-          toplam: 85.00,
-          kategori: 'Test'
-        }
-      ],
-      toplamTutar: 265.00,
-      odenentTutar: 0,
-      kalanTutar: 265.00,
-      sigorta: {
-        tip: 'SGK',
-        orani: 80,
-        tutari: 212.00
-      }
-    }
-  ];
+  private billableActionsSubject = new BehaviorSubject<unknown[]>([]);
+  public billableActions$ = this.billableActionsSubject.asObservable();
 
-  private mockSGKBildirimleri: SGKBildirim[] = [
-    {
-      id: '1',
-      faturaId: '1',
-      bildirimTarihi: new Date('2024-01-17T12:00:00'),
-      durum: 'Bekliyor',
-      tutari: 252.00,
-      aciklama: 'Dahiliye muayene ve laboratuvar testleri'
-    }
-  ];
+  private faturalar: Fatura[] = [];
+  private processedRefs: string[] = [];
+  private sgkBildirimleri: SGKBildirim[] = [];
 
-  private hizmetKataloga = [
-    { kod: 'MUY001', ad: 'Dahiliye Muayenesi', fiyat: 150.00, kategori: 'Muayene' },
-    { kod: 'MUY002', ad: 'Üroloji Muayenesi', fiyat: 180.00, kategori: 'Muayene' },
-    { kod: 'MUY003', ad: 'Kardiyoloji Muayenesi', fiyat: 200.00, kategori: 'Muayene' },
-    { kod: 'LAB001', ad: 'Tam Kan Sayımı', fiyat: 45.00, kategori: 'Test' },
-    { kod: 'LAB002', ad: 'Biyokimya Paneli', fiyat: 120.00, kategori: 'Test' },
-    { kod: 'LAB003', ad: 'İdrar Analizi', fiyat: 35.00, kategori: 'Test' },
-    { kod: 'LAB004', ad: 'PSA Testi', fiyat: 85.00, kategori: 'Test' },
-    { kod: 'RAD001', ad: 'Akciğer Grafisi', fiyat: 80.00, kategori: 'Test' },
-    { kod: 'RAD002', ad: 'Karın USG', fiyat: 150.00, kategori: 'Test' }
+  /** Configurable synthetic demo insurance coverage rules (not real SGK/MEDULA integration). */
+  public insuranceRules: DemoInsuranceRules = {
+    SGK: 60,
+    Özel: 80,
+    Yok: 0,
+  };
+
+  private readonly hizmetKatalogu: ServiceCatalogEntry[] = [
+    { kod: 'MUY001', ad: 'Poliklinik Muayenesi', fiyat: 250, fiyatKurus: 25000, kategori: 'Muayene' },
+    { kod: 'MUY002', ad: 'Dahiliye Muayenesi', fiyat: 250, fiyatKurus: 25000, kategori: 'Muayene' },
+    { kod: 'MUY003', ad: 'Kardiyoloji Muayenesi', fiyat: 320, fiyatKurus: 32000, kategori: 'Muayene' },
+    { kod: 'LAB001', ad: 'Tam Kan Sayımı', fiyat: 120, fiyatKurus: 12000, kategori: 'Test' },
+    { kod: 'LAB002', ad: 'Biyokimya Paneli', fiyat: 185, fiyatKurus: 18500, kategori: 'Test' },
+    { kod: 'LAB003', ad: 'İdrar Analizi', fiyat: 75, fiyatKurus: 7500, kategori: 'Test' },
+    { kod: 'LAB004', ad: 'HbA1c', fiyat: 140, fiyatKurus: 14000, kategori: 'Test' },
+    { kod: 'RAD001', ad: 'Akciğer Grafisi', fiyat: 220, fiyatKurus: 22000, kategori: 'Test' },
+    { kod: 'RAD002', ad: 'Toraks BT', fiyat: 650, fiyatKurus: 65000, kategori: 'Test' },
+    { kod: 'RAD003', ad: 'Kalp MR', fiyat: 1200, fiyatKurus: 120000, kategori: 'Test' },
   ];
 
   constructor() {
-    // Mock olarak bazı billable actions dinle
-    this.setupMockBillableActions();
+    this.hydrate();
+    this.demoRepo.onReset$.subscribe(() => this.hydrate());
   }
 
-  private setupMockBillableActions(): void {
-    // Bu normalde diğer servislerden gelecek
-    // Şimdilik mock data ile simulate ediyoruz
+  private buildInitialInvoices(): Fatura[] {
+    const f1 = this.recalculateTotals({
+      id: '1',
+      faturaNo: 'FTR-2026-001',
+      hastaId: '1',
+      hasta: { ad: 'Ahmet', soyad: 'Yılmaz', tcKimlik: '10000000146' },
+      tarih: new Date(),
+      durum: 'Bekliyor',
+      items: [
+        { id: '1', kod: 'MUY002', ad: 'Dahiliye Muayenesi', miktar: 1, birimFiyat: 250, toplam: 250, kategori: 'Muayene', referenceId: 'seed:muayene:1' },
+        { id: '2', kod: 'LAB001', ad: 'Tam Kan Sayımı', miktar: 1, birimFiyat: 120, toplam: 120, kategori: 'Test', referenceId: 'seed:lab:1' },
+      ],
+      toplamTutar: 370,
+      odenentTutar: 0,
+      kalanTutar: 370,
+      sigorta: { tip: 'SGK', orani: this.insuranceRules.SGK, tutari: 0 },
+      odemeler: [],
+    });
+
+    const f2 = this.recalculateTotals({
+      id: '2',
+      faturaNo: 'FTR-2026-002',
+      hastaId: '2',
+      hasta: { ad: 'Fatma', soyad: 'Demir', tcKimlik: '20000000238' },
+      tarih: new Date(),
+      durum: 'Ödendi',
+      items: [
+        { id: '1', kod: 'MUY003', ad: 'Kardiyoloji Muayenesi', miktar: 1, birimFiyat: 320, toplam: 320, kategori: 'Muayene', referenceId: 'seed:muayene:2' },
+      ],
+      toplamTutar: 320,
+      odenentTutar: 64,
+      kalanTutar: 0,
+      sigorta: { tip: 'Özel', orani: this.insuranceRules.Özel, tutari: 0 },
+      odemeTipi: 'Kredi Kartı',
+      odemeler: [
+        { id: 'pay_seed_1', tutar: 64, tutarKurus: 6400, odemeTipi: 'Kredi Kartı', tarih: new Date(), kullanici: 'Mehmet Demir' },
+      ],
+    });
+
+    return [f1, f2];
+  }
+
+  private hydrate(): void {
+    this.faturalar = this.demoRepo.read<Fatura[]>(DEMO_INVOICES_KEY, () => this.buildInitialInvoices());
+    this.processedRefs = this.demoRepo.read<string[]>(DEMO_BILLING_REFS_KEY, () => ['seed:muayene:1', 'seed:lab:1', 'seed:muayene:2']);
+    this.sgkBildirimleri = this.demoRepo.read<SGKBildirim[]>(DEMO_SGK_KEY, () => []);
+  }
+
+  private persist(): void {
+    this.demoRepo.write(DEMO_INVOICES_KEY, this.faturalar);
+    this.demoRepo.write(DEMO_BILLING_REFS_KEY, this.processedRefs);
+    this.demoRepo.write(DEMO_SGK_KEY, this.sgkBildirimleri);
+  }
+
+  private recalculateTotals(fatura: Fatura): Fatura {
+    const totalKurus = fatura.items.reduce((sum, item) => {
+      const unitK = tryToKurus(item.birimFiyat);
+      const qty = Math.max(1, Math.round(item.miktar || 1));
+      const lineK = Number.isFinite(unitK) ? unitK * qty : 0;
+      item.toplam = lineK / 100;
+      return sum + lineK;
+    }, 0);
+
+    const rate =
+      fatura.sigorta.tip === 'Yok'
+        ? 0
+        : Math.min(100, Math.max(0, Math.round(fatura.sigorta.orani)));
+    const insuranceKurus = Math.round((totalKurus * rate) / 100);
+    const patientShareKurus = totalKurus - insuranceKurus;
+    const paidKurus = Math.max(0, tryToKurus(fatura.odenentTutar || 0) || 0);
+    const remainingKurus = fatura.durum === 'İptal' ? 0 : Math.max(0, patientShareKurus - paidKurus);
+
+    fatura.toplamTutar = totalKurus / 100;
+    fatura.sigorta.orani = rate;
+    fatura.sigorta.tutari = insuranceKurus / 100;
+    fatura.hastaPayi = patientShareKurus / 100;
+    fatura.odenentTutar = paidKurus / 100;
+    fatura.kalanTutar = remainingKurus / 100;
+
+    if (fatura.durum !== 'İptal') {
+      if (remainingKurus === 0 && patientShareKurus >= 0) {
+        fatura.durum = paidKurus > 0 || patientShareKurus === 0 ? 'Ödendi' : 'Bekliyor';
+      } else if (paidKurus > 0) {
+        fatura.durum = 'Kısmen Ödendi';
+      } else {
+        fatura.durum = 'Bekliyor';
+      }
+    }
+    return fatura;
   }
 
   getFaturalar(): Observable<Fatura[]> {
-    return of(this.mockFaturalar);
+    return of([...this.faturalar]);
   }
 
   getBekleyenFaturalar(): Observable<Fatura[]> {
-    return of(this.mockFaturalar.filter(f => f.durum === 'Bekliyor'));
+    return of(this.faturalar.filter((f) => f.durum === 'Bekliyor' || f.durum === 'Kısmen Ödendi'));
   }
 
   getFaturaDetay(faturaId: string): Observable<Fatura | null> {
-    const fatura = this.mockFaturalar.find(f => f.id === faturaId);
-    return of(fatura || null);
+    return of(this.faturalar.find((f) => f.id === faturaId) || null);
   }
 
-  createFatura(hastaId: string, items: FaturaItem[], hastaMeta?: { ad?: string; soyad?: string; tcKimlik?: string }): Observable<Fatura> {
-    const toplamTutar = items.reduce((total, item) => total + item.toplam, 0);
-    let patientInfo = { ad: hastaMeta?.ad || 'Hasta', soyad: hastaMeta?.soyad || '', tcKimlik: hastaMeta?.tcKimlik || '00000000000' };
-    let sigortaTip: 'SGK' | 'Özel' | 'Yok' = 'SGK';
-    let sigortaOrani = 80;
+  createFatura(
+    hastaId: string,
+    items: FaturaItem[],
+    hastaMeta?: { ad?: string; soyad?: string; tcKimlik?: string; sigortaTip?: 'SGK' | 'Özel' | 'Yok'; sigortaOrani?: number }
+  ): Observable<Fatura> {
+    const patient = this.hastaService.getSnapshot().find((h) => h.id === hastaId);
+    const patientInfo = patient
+      ? { ad: patient.ad, soyad: patient.soyad, tcKimlik: patient.tcKimlik }
+      : { ad: hastaMeta?.ad || 'Hasta', soyad: hastaMeta?.soyad || '', tcKimlik: hastaMeta?.tcKimlik || '00000000000' };
 
-    this.hastaService.getHastaById(hastaId).subscribe((h) => {
-      if (h) {
-        patientInfo = { ad: h.ad, soyad: h.soyad, tcKimlik: h.tcKimlik };
-        if (h.sigorta?.tip === 'Özel') {
-          sigortaTip = 'Özel';
-          sigortaOrani = 80;
-        } else if (h.sigorta?.tip === 'Yok') {
-          sigortaTip = 'Yok';
-          sigortaOrani = 0;
-        }
-      }
-    });
+    const sigortaTip: 'SGK' | 'Özel' | 'Yok' = hastaMeta?.sigortaTip || patient?.sigorta?.tip || 'Yok';
+    const sigortaOrani =
+      hastaMeta?.sigortaOrani !== undefined ? hastaMeta.sigortaOrani : this.insuranceRules[sigortaTip];
 
-    const yeniFatura: Fatura = {
-      id: Date.now().toString() + Math.floor(Math.random() * 100),
+    const yeniFatura = this.recalculateTotals({
+      id: generateSecureId('inv'),
       faturaNo: this.generateFaturaNo(),
-      hastaId: hastaId,
+      hastaId,
       hasta: patientInfo,
       tarih: new Date(),
       durum: 'Bekliyor',
-      items: items,
-      toplamTutar: toplamTutar,
+      items: items.map((it) => ({ ...it })),
+      toplamTutar: 0,
       odenentTutar: 0,
-      kalanTutar: toplamTutar,
-      sigorta: {
-        tip: sigortaTip,
-        orani: sigortaOrani,
-        tutari: toplamTutar * (sigortaOrani / 100)
-      }
-    };
+      kalanTutar: 0,
+      sigorta: { tip: sigortaTip, orani: sigortaOrani, tutari: 0 },
+      odemeler: [],
+    });
 
-    this.mockFaturalar.push(yeniFatura);
+    this.faturalar.unshift(yeniFatura);
+    this.persist();
     return of(yeniFatura);
   }
 
-  odemeAl(faturaId: string, tutar: number, odemeTipi: string): Observable<boolean> {
-    const fatura = this.mockFaturalar.find(f => f.id === faturaId);
+  /**
+   * Kuruş-exact payment processing. Rejects negative, zero, NaN, overpayment, and cancelled invoices.
+   */
+  odemeAl(faturaId: string, tutar: number, odemeTipi: string, not?: string): Observable<boolean> {
+    const fatura = this.faturalar.find((f) => f.id === faturaId);
     if (!fatura) return of(false);
+    if (fatura.durum === 'İptal' || fatura.durum === 'Ödendi') return of(false);
 
-    fatura.odenentTutar += tutar;
-    fatura.kalanTutar = fatura.toplamTutar - fatura.odenentTutar;
-    fatura.odemeTipi = odemeTipi as any;
-
-    if (fatura.kalanTutar <= 0) {
-      fatura.durum = 'Ödendi';
-    } else if (fatura.odenentTutar > 0) {
-      fatura.durum = 'Kısmen Ödendi';
+    if (typeof tutar !== 'number' || !Number.isFinite(tutar) || tutar <= 0) {
+      return of(false);
     }
 
-    console.log('Ödeme alındı:', { faturaId, tutar, odemeTipi });
+    const amountKurus = tryToKurus(tutar);
+    const remainingKurus = tryToKurus(fatura.kalanTutar);
+    if (!Number.isInteger(amountKurus) || amountKurus <= 0 || amountKurus > remainingKurus) {
+      return of(false);
+    }
+
+    const normalizedMethod: OdemeKaydi['odemeTipi'] =
+      odemeTipi === 'Kart' || odemeTipi === 'Kredi Kartı'
+        ? 'Kredi Kartı'
+        : odemeTipi === 'Banka Transferi' || odemeTipi === 'Havale'
+          ? 'Banka Transferi'
+          : odemeTipi === 'Sigorta'
+            ? 'Sigorta'
+            : 'Nakit';
+
+    const newPaidKurus = tryToKurus(fatura.odenentTutar) + amountKurus;
+    fatura.odenentTutar = newPaidKurus / 100;
+    fatura.odemeTipi = normalizedMethod;
+    fatura.odemeler = fatura.odemeler ?? [];
+    fatura.odemeler.unshift({
+      id: generateSecureId('pay'),
+      tutar: amountKurus / 100,
+      tutarKurus: amountKurus,
+      odemeTipi: normalizedMethod,
+      tarih: new Date(),
+      kullanici: this.authService.getCurrentUser()?.name || 'Sistem',
+      not,
+    });
+
+    this.recalculateTotals(fatura);
+    this.persist();
+    return of(true);
+  }
+
+  faturaIptal(faturaId: string): Observable<boolean> {
+    const fatura = this.faturalar.find((f) => f.id === faturaId);
+    if (!fatura || fatura.odenentTutar > 0) return of(false);
+    fatura.durum = 'İptal';
+    fatura.kalanTutar = 0;
+    this.persist();
     return of(true);
   }
 
   sgkBildirimi(faturaId: string): Observable<SGKBildirim> {
-    const fatura = this.mockFaturalar.find(f => f.id === faturaId);
+    const fatura = this.faturalar.find((f) => f.id === faturaId);
     if (!fatura) {
       throw new Error('Fatura bulunamadı');
     }
-
     const yeniBildirim: SGKBildirim = {
-      id: Date.now().toString(),
-      faturaId: faturaId,
+      id: generateSecureId('sgk'),
+      faturaId,
       bildirimTarihi: new Date(),
       durum: 'Bekliyor',
       tutari: fatura.sigorta.tutari,
-      aciklama: `${fatura.faturaNo} numaralı fatura SGK bildirimi`
+      aciklama: `${fatura.faturaNo} numaralı fatura (Sentetik demo bildirim — gerçek SGK/MEDULA değildir)`,
     };
-
-    this.mockSGKBildirimleri.push(yeniBildirim);
-    console.log('SGK bildirimi oluşturuldu:', yeniBildirim);
-    
+    this.sgkBildirimleri.unshift(yeniBildirim);
+    this.persist();
     return of(yeniBildirim);
   }
 
   getSGKBildirimleri(): Observable<SGKBildirim[]> {
-    return of(this.mockSGKBildirimleri);
+    return of([...this.sgkBildirimleri]);
   }
 
-  getHizmetKatalogu(): Observable<any[]> {
-    return of(this.hizmetKataloga);
+  getHizmetKatalogu(): Observable<ServiceCatalogEntry[]> {
+    return of([...this.hizmetKatalogu]);
   }
 
   getMaliRapor(): Observable<MaliRapor> {
     const bugun = new Date();
-    const gunlukFaturalar = this.mockFaturalar.filter(f => 
-      f.tarih.toDateString() === bugun.toDateString()
+    const gunlukFaturalar = this.faturalar.filter(
+      (f) => f.durum !== 'İptal' && new Date(f.tarih).toDateString() === bugun.toDateString()
     );
 
-    const gunlukGelir = gunlukFaturalar
-      .filter(f => f.durum === 'Ödendi')
-      .reduce((total, f) => total + f.odenentTutar, 0);
+    const sumKurus = (list: Fatura[], pick: (f: Fatura) => number) =>
+      list.reduce((acc, f) => acc + tryToKurus(pick(f)), 0) / 100;
 
-    const sgkGelir = gunlukFaturalar
-      .filter(f => f.durum === 'Ödendi' && f.sigorta.tip === 'SGK')
-      .reduce((total, f) => total + f.odenentTutar, 0);
-
-    const ozelSigortaGelir = gunlukFaturalar
-      .filter(f => f.durum === 'Ödendi' && f.sigorta.tip === 'Özel')
-      .reduce((total, f) => total + f.odenentTutar, 0);
-
-    const nakitGelir = gunlukFaturalar
-      .filter(f => f.durum === 'Ödendi' && f.odemeTipi === 'Nakit')
-      .reduce((total, f) => total + f.odenentTutar, 0);
-
-    const rapport: MaliRapor = {
+    return of({
       tarih: bugun,
-      gunlukGelir,
-      sgkGelir,
-      ozelSigortaGelir,
-      nakitGelir,
+      gunlukGelir: sumKurus(gunlukFaturalar, (f) => f.odenentTutar),
+      sgkGelir: sumKurus(
+        gunlukFaturalar.filter((f) => f.sigorta.tip === 'SGK'),
+        (f) => f.sigorta.tutari
+      ),
+      ozelSigortaGelir: sumKurus(
+        gunlukFaturalar.filter((f) => f.sigorta.tip === 'Özel'),
+        (f) => f.sigorta.tutari
+      ),
+      nakitGelir: sumKurus(
+        gunlukFaturalar.filter((f) => f.odemeTipi === 'Nakit'),
+        (f) => f.odenentTutar
+      ),
       toplamFatura: gunlukFaturalar.length,
-      odenenFatura: gunlukFaturalar.filter(f => f.durum === 'Ödendi').length,
-      bekleyenFatura: gunlukFaturalar.filter(f => f.durum === 'Bekliyor').length
-    };
-
-    return of(rapport);
+      odenenFatura: gunlukFaturalar.filter((f) => f.durum === 'Ödendi').length,
+      bekleyenFatura: gunlukFaturalar.filter((f) => f.durum === 'Bekliyor' || f.durum === 'Kısmen Ödendi').length,
+    });
   }
 
-  // Diğer modüllerden gelen faturalanabilir işlemler için (mükerrer korumalı)
+  /**
+   * Persistent idempotent billing action (uses persisted referenceId list instead of volatile in-memory Set).
+   */
   addBillableAction(action: {
     referenceId?: string;
     hastaId: string;
@@ -324,35 +322,43 @@ export class FaturalandirmaService {
     hastaTcKimlik?: string;
     hizmetAdi: string;
     kategori: FaturaItem['kategori'];
-    tutar: number;
+    tutar?: number;
   }): Fatura | null {
-    const refKey = action.referenceId || `${action.hastaId}:${action.kategori}:${action.hizmetAdi}`;
-    if (this.processedActionRefs.has(refKey)) {
+    const refKey = (action.referenceId || `${action.hastaId}:${action.kategori}:${action.hizmetAdi}`).trim();
+    if (this.processedRefs.includes(refKey)) {
       return null;
     }
-    this.processedActionRefs.add(refKey);
+
+    const catalogMatch = this.hizmetKatalogu.find(
+      (c) => c.ad.toLowerCase() === action.hizmetAdi.toLowerCase()
+    );
+    const unitPrice = action.tutar !== undefined && Number.isFinite(action.tutar) ? action.tutar : catalogMatch?.fiyat ?? 150;
+    const unitKurus = tryToKurus(unitPrice);
+    if (!Number.isInteger(unitKurus) || unitKurus < 0) {
+      return null;
+    }
+
+    this.processedRefs.push(refKey);
 
     const newItem: FaturaItem = {
-      id: `item-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
-      kod: refKey.toUpperCase().slice(0, 12),
+      id: generateSecureId('fit'),
+      kod: catalogMatch?.kod || refKey.toUpperCase().slice(0, 12),
       ad: action.hizmetAdi,
       kategori: action.kategori,
       miktar: 1,
-      birimFiyat: action.tutar,
-      toplam: action.tutar,
+      birimFiyat: unitKurus / 100,
+      toplam: unitKurus / 100,
+      referenceId: refKey,
     };
 
-    const existingPending = this.mockFaturalar.find(
+    const existingPending = this.faturalar.find(
       (f) => f.hastaId === action.hastaId && f.durum === 'Bekliyor'
     );
 
     if (existingPending) {
       existingPending.items.push(newItem);
-      existingPending.toplamTutar += action.tutar;
-      existingPending.kalanTutar = existingPending.toplamTutar - existingPending.odenentTutar;
-      if (existingPending.sigorta.orani > 0) {
-        existingPending.sigorta.tutari = existingPending.toplamTutar * (existingPending.sigorta.orani / 100);
-      }
+      this.recalculateTotals(existingPending);
+      this.persist();
       this.billableActionsSubject.next([...this.billableActionsSubject.value, action]);
       return existingPending;
     }
@@ -365,13 +371,15 @@ export class FaturalandirmaService {
       tcKimlik: action.hastaTcKimlik,
     }).subscribe((f) => (created = f));
 
+    this.persist();
     this.billableActionsSubject.next([...this.billableActionsSubject.value, action]);
     return created;
   }
 
   private generateFaturaNo(): string {
     const year = new Date().getFullYear();
-    const count = this.mockFaturalar.length + 1;
-    return `FTR-${year}-${count.toString().padStart(3, '0')}`;
+    const seq = this.faturalar.length + 1;
+    const suffix = generateSecureId('n').slice(-4).toUpperCase();
+    return `FTR-${year}-${String(seq).padStart(3, '0')}-${suffix}`;
   }
 }

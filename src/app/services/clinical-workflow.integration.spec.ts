@@ -190,9 +190,11 @@ describe('PHASE 06.1 — Cross-Module Clinical Workflow Integration', () => {
           expect(dup).toBeNull();
           expect(patientFatura!.items.length).toBe(3);
 
-          // Tahsilat
+          // Tahsilat (hasta payı + sigorta payı = toplam; tahsilat kalan hasta payı kadar)
           const toplam = patientFatura!.toplamTutar;
-          faturaService.odemeAl(patientFatura!.id, toplam, 'Kart').subscribe((paid) => {
+          expect(Math.round((patientFatura!.sigorta.tutari + (patientFatura!.hastaPayi ?? 0)) * 100)).toBe(Math.round(toplam * 100));
+          const kalan = patientFatura!.kalanTutar;
+          faturaService.odemeAl(patientFatura!.id, kalan, 'Kart').subscribe((paid) => {
             expect(paid).toBeTrue();
             expect(patientFatura!.durum).toBe('Ödendi');
             expect(patientFatura!.kalanTutar).toBe(0);

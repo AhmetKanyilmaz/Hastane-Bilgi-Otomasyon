@@ -17,6 +17,7 @@ import { MatDatepickerModule } from '@angular/material/datepicker';
 import { MatNativeDateModule } from '@angular/material/core';
 import { MatDialogModule } from '@angular/material/dialog';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
+import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
 import {
   StokService,
   StokKalemi,
@@ -47,7 +48,8 @@ import {
     MatDatepickerModule,
     MatNativeDateModule,
     MatDialogModule,
-    MatProgressBarModule
+    MatProgressBarModule,
+    MatSnackBarModule,
   ],
   templateUrl: './stok-yonetimi.component.html',
   styleUrls: ['./stok-yonetimi.component.css']
@@ -82,10 +84,12 @@ export class StokYonetimiComponent implements OnInit {
   departmanlar = ['Poliklinik', 'Laboratuvar', 'Radyoloji', 'İdari İşler', 'Mali İşler', 'Temizlik'];
   
   selectedTab = 0;
+  editingStokId: string | null = null;
 
   constructor(
     private fb: FormBuilder,
-    private stokService: StokService
+    private stokService: StokService,
+    private snackBar: MatSnackBar
   ) {
     this.createForms();
   }
@@ -177,89 +181,77 @@ export class StokYonetimiComponent implements OnInit {
     this.kritikStoklar = this.stokKalemleri.filter(stok => stok.durum === 'Kritik');
   }
 
-  // Stok işlemleri
+  // Stok işlemleri (merkezi StokService üzerinden)
   stokEkle() {
-    if (this.stokForm.valid) {
-      const yeniStok: StokKalemi = {
-        id: Date.now().toString(),
-        durum: 'Aktif',
-        toplamDeger: 0,
-        kayitTarihi: new Date(),
-        ...this.stokForm.value
-      };
-      
-      yeniStok.toplamDeger = yeniStok.stokMiktari * yeniStok.birimFiyat;
-      
-      this.stokKalemleri.push(yeniStok);
-      this.filteredStokKalemleri = [...this.stokKalemleri];
-      this.updateStokDurumlari();
-      this.stokForm.reset();
-      console.log('Yeni stok kalemi eklendi:', yeniStok.ad);
-    }
+    if (!this.stokForm.valid) return;
+    const obs$ = this.editingStokId
+      ? this.stokService.stokGuncelle(this.editingStokId, this.stokForm.value)
+      : this.stokService.stokEkle(this.stokForm.value);
+
+    obs$.subscribe({
+      next: () => {
+        const wasEdit = Boolean(this.editingStokId);
+        this.editingStokId = null;
+        this.stokForm.reset();
+        this.loadMockData();
+        this.snackBar.open(wasEdit ? 'Stok kalemi güncellendi.' : 'Yeni stok kalemi eklendi.', 'Tamam', { duration: 3000 });
+      },
+      error: (err) => {
+        this.snackBar.open(err?.message || 'Stok kaydı başarısız.', 'Tamam', { duration: 4000 });
+      },
+    });
   }
 
   stokDuzenle(stok: StokKalemi) {
+    this.editingStokId = stok.id;
     this.stokForm.patchValue(stok);
   }
 
   stokSil(id: string) {
-    this.stokKalemleri = this.stokKalemleri.filter(s => s.id !== id);
-    this.filteredStokKalemleri = [...this.stokKalemleri];
-    this.updateStokDurumlari();
-    console.log('Stok kalemi silindi');
+    this.stokService.stokGuncelle(id, { durum: 'Pasif' }).subscribe({
+      next: () => {
+        this.loadMockData();
+        this.snackBar.open('Stok kalemi pasif duruma alındı.', 'Tamam', { duration: 3000 });
+      },
+      error: (err) => this.snackBar.open(err?.message || 'İşlem başarısız.', 'Tamam', { duration: 3500 }),
+    });
   }
 
   // Stok hareket işlemleri
   stokHareketiEkle() {
-    if (this.hareketForm.valid) {
-      const formValue = this.hareketForm.value;
-      const stokKalemi = this.stokKalemleri.find(s => s.id === formValue.stokKalemiId);
-      
-      if (stokKalemi) {
-        const oncekiMiktar = stokKalemi.stokMiktari;
-        let yeniMiktar = oncekiMiktar;
-        
-        if (formValue.hareketTipi === 'Giriş') {
-          yeniMiktar += formValue.miktar;
-        } else if (formValue.hareketTipi === 'Çıkış') {
-          yeniMiktar -= formValue.miktar;
-        }
-        
-        const yeniHareket: StokHareketi = {
-          id: Date.now().toString(),
-          stokKalemiAdi: stokKalemi.ad,
-          oncekiMiktar: oncekiMiktar,
-          yeniMiktar: yeniMiktar,
-          toplamTutar: formValue.miktar * (formValue.birimFiyat || stokKalemi.birimFiyat),
-          tarih: new Date(),
-          kullanici: 'Sistem Kullanıcısı',
-          ...formValue
-        };
-        
-        // Stok miktarını güncelle
-        stokKalemi.stokMiktari = yeniMiktar;
-        
-        this.stokHareketleri.push(yeniHareket);
-        this.updateStokDurumlari();
-        this.hareketForm.reset();
-        console.log('Stok hareketi eklendi');
-      }
-    }
+    if (!this.hareketForm.valid) return;
+    const formValue = this.hareketForm.value;
+    this.stokService
+      .stokHareketiEkle({
+        stokKalemiId: formValue.stokKalemiId,
+        hareketTipi: formValue.hareketTipi,
+        miktar: Number(formValue.miktar),
+        aciklama: formValue.aciklama,
+        belgeNo: formValue.belgeNo,
+      })
+      .subscribe({
+        next: () => {
+          this.hareketForm.reset();
+          this.loadMockData();
+          this.snackBar.open('Stok hareketi kaydedildi.', 'Tamam', { duration: 3000 });
+        },
+        error: (err) => {
+          this.snackBar.open(err?.message || 'Stok hareketi engellendi.', 'Tamam', { duration: 4000 });
+        },
+      });
   }
 
   // Tedarikci işlemleri
   tedarikciEkle() {
-    if (this.tedarikciForm.valid) {
-      const yeniTedarikci: Tedarikci = {
-        id: Date.now().toString(),
-        durum: 'Aktif',
-        ...this.tedarikciForm.value
-      };
-      
-      this.tedarikciler.push(yeniTedarikci);
-      this.tedarikciForm.reset();
-      console.log('Yeni tedarikci eklendi:', yeniTedarikci.unvan);
-    }
+    if (!this.tedarikciForm.valid) return;
+    this.stokService.tedarikciEkle(this.tedarikciForm.value).subscribe({
+      next: () => {
+        this.tedarikciForm.reset();
+        this.loadMockData();
+        this.snackBar.open('Tedarikçi eklendi.', 'Tamam', { duration: 3000 });
+      },
+      error: (err) => this.snackBar.open(err?.message || 'Tedarikçi eklenemedi.', 'Tamam', { duration: 3500 }),
+    });
   }
 
   tedarikciDuzenle(tedarikci: Tedarikci) {
@@ -267,46 +259,44 @@ export class StokYonetimiComponent implements OnInit {
   }
 
   tedarikciSil(id: string) {
-    this.tedarikciler = this.tedarikciler.filter(t => t.id !== id);
-    console.log('Tedarikci silindi');
+    this.tedarikciler = this.tedarikciler.filter((t) => t.id !== id);
   }
 
   // Talep işlemleri
   talepOlustur() {
-    if (this.talepForm.valid) {
-      const yeniTalep: TalepFormu = {
-        id: Date.now().toString(),
-        talepTarihi: new Date(),
-        durum: 'Bekliyor',
-        kalemleri: [],
-        ...this.talepForm.value
-      };
-      
-      this.talepFormlari.push(yeniTalep);
-      this.bekleyenTalepler = this.talepFormlari.filter(talep => talep.durum === 'Bekliyor');
-      this.talepForm.reset();
-      console.log('Yeni talep oluşturuldu');
-    }
+    if (!this.talepForm.valid) return;
+    const v = this.talepForm.value;
+    const defaultItem = this.stokKalemleri[0];
+    this.stokService
+      .talepOlustur({
+        departman: v.departman,
+        aciklama: v.aciklama || '',
+        kalemleri: defaultItem
+          ? [{ stokKalemiId: defaultItem.id, stokKalemiAdi: defaultItem.ad, talipMiktari: 1, birim: defaultItem.birim, aciklama: v.aciklama || '' }]
+          : [],
+      })
+      .subscribe({
+        next: () => {
+          this.talepForm.reset();
+          this.loadMockData();
+          this.snackBar.open('Stok talebi oluşturuldu.', 'Tamam', { duration: 3000 });
+        },
+        error: (err) => this.snackBar.open(err?.message || 'Talep oluşturulamadı.', 'Tamam', { duration: 3500 }),
+      });
   }
 
   talepOnayla(id: string) {
-    const talep = this.talepFormlari.find(t => t.id === id);
-    if (talep) {
-      talep.durum = 'Onaylandı';
-      talep.onaylayanKisi = 'Stok Müdürü';
-      talep.onayTarihi = new Date();
-      this.bekleyenTalepler = this.talepFormlari.filter(talep => talep.durum === 'Bekliyor');
-      console.log('Talep onaylandı');
-    }
+    this.stokService.talepDurumGuncelle(id, 'Onaylandı').subscribe(() => {
+      this.loadMockData();
+      this.snackBar.open('Talep onaylandı.', 'Tamam', { duration: 2500 });
+    });
   }
 
   talepReddet(id: string) {
-    const talep = this.talepFormlari.find(t => t.id === id);
-    if (talep) {
-      talep.durum = 'Reddedildi';
-      this.bekleyenTalepler = this.talepFormlari.filter(talep => talep.durum === 'Bekliyor');
-      console.log('Talep reddedildi');
-    }
+    this.stokService.talepDurumGuncelle(id, 'Reddedildi').subscribe(() => {
+      this.loadMockData();
+      this.snackBar.open('Talep reddedildi.', 'Tamam', { duration: 2500 });
+    });
   }
 
   // Arama ve filtreleme

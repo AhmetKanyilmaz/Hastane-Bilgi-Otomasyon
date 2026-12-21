@@ -16,6 +16,7 @@ import { MatExpansionModule } from '@angular/material/expansion';
 import { MatDatepickerModule } from '@angular/material/datepicker';
 import { MatNativeDateModule } from '@angular/material/core';
 import { MatDialogModule } from '@angular/material/dialog';
+import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
 import {
   InsanKaynaklariService,
   Personel,
@@ -43,7 +44,8 @@ import {
     MatExpansionModule,
     MatDatepickerModule,
     MatNativeDateModule,
-    MatDialogModule
+    MatDialogModule,
+    MatSnackBarModule,
   ],
   templateUrl: './insan-kaynaklari.component.html',
   styleUrls: ['./insan-kaynaklari.component.css']
@@ -78,16 +80,17 @@ export class InsanKaynaklariComponent implements OnInit {
   vardiyaTipleri = ['Gündüz', 'Gece', 'Nöbet'];
   
   selectedTab = 0;
+  editingPersonelId: string | null = null;
 
   constructor(
     private fb: FormBuilder,
-    private ikService: InsanKaynaklariService
+    private ikService: InsanKaynaklariService,
+    private snackBar: MatSnackBar
   ) {
     this.createForms();
   }
 
   ngOnInit() {
-    console.log('İnsan Kaynakları modülü yüklendi');
     this.loadMockData();
   }
 
@@ -147,96 +150,86 @@ export class InsanKaynaklariComponent implements OnInit {
     });
   }
 
-  // Personel işlemleri
+  // Personel işlemleri (merkezi InsanKaynaklariService üzerinden)
   personelEkle() {
-    if (this.personelForm.valid) {
-      const yeniPersonel: Personel = {
-        id: Date.now().toString(),
-        sicilNo: `HB${(this.personeller.length + 1).toString().padStart(3, '0')}`,
-        durum: 'Aktif',
-        ...this.personelForm.value
-      };
-      
-      this.personeller.push(yeniPersonel);
-      this.filteredPersoneller = [...this.personeller];
-      this.personelForm.reset();
-      console.log('Yeni personel eklendi:', yeniPersonel.ad + ' ' + yeniPersonel.soyad);
-    }
+    if (!this.personelForm.valid) return;
+    const val = this.personelForm.value;
+    const obs$ = this.editingPersonelId
+      ? this.ikService.personelGuncelle(this.editingPersonelId, val)
+      : this.ikService.personelEkle({
+          ...val,
+          sicilNo: val.sicilNo || `HB${String(this.personeller.length + 1).padStart(3, '0')}`,
+        });
+
+    obs$.subscribe({
+      next: () => {
+        const wasEdit = Boolean(this.editingPersonelId);
+        this.editingPersonelId = null;
+        this.personelForm.reset();
+        this.loadMockData();
+        this.snackBar.open(wasEdit ? 'Personel güncellendi.' : 'Yeni personel eklendi.', 'Tamam', { duration: 3000 });
+      },
+      error: (err) => this.snackBar.open(err?.message || 'Personel kaydı başarısız.', 'Tamam', { duration: 4000 }),
+    });
   }
 
   personelDuzenle(personel: Personel) {
+    this.editingPersonelId = personel.id;
     this.personelForm.patchValue(personel);
   }
 
   personelSil(id: string) {
-    this.personeller = this.personeller.filter(p => p.id !== id);
-    this.filteredPersoneller = [...this.personeller];
-    console.log('Personel silindi');
+    this.ikService.personelGuncelle(id, { durum: 'Pasif' }).subscribe({
+      next: () => {
+        this.loadMockData();
+        this.snackBar.open('Personel pasif duruma alındı.', 'Tamam', { duration: 3000 });
+      },
+      error: (err) => this.snackBar.open(err?.message || 'İşlem başarısız.', 'Tamam', { duration: 3500 }),
+    });
   }
 
   // İzin işlemleri
   izinTalebiOlustur() {
-    if (this.izinForm.valid) {
-      const formValue = this.izinForm.value;
-      const personel = this.personeller.find(p => p.id === formValue.personelId);
-      
-      const gunFarki = Math.ceil((formValue.bitisTarihi - formValue.baslangicTarihi) / (1000 * 60 * 60 * 24)) + 1;
-      
-      const yeniIzin: IzinTalebi = {
-        id: Date.now().toString(),
-        personelAdi: personel ? `${personel.ad} ${personel.soyad}` : '',
-        gun: gunFarki,
-        durum: 'Bekliyor',
-        talepTarihi: new Date(),
-        ...formValue
-      };
-      
-      this.izinTalepleri.push(yeniIzin);
-      this.bekleyenIzinler = this.izinTalepleri.filter(izin => izin.durum === 'Bekliyor');
-      this.izinForm.reset();
-      console.log('İzin talebi oluşturuldu');
-    }
+    if (!this.izinForm.valid) return;
+    this.ikService.izinTalebiEkle(this.izinForm.value).subscribe({
+      next: () => {
+        this.izinForm.reset();
+        this.loadMockData();
+        this.snackBar.open('İzin talebi oluşturuldu.', 'Tamam', { duration: 3000 });
+      },
+      error: (err) => this.snackBar.open(err?.message || 'İzin talebi geçersiz.', 'Tamam', { duration: 4000 }),
+    });
   }
 
   izinOnayla(id: string) {
-    const izin = this.izinTalepleri.find(i => i.id === id);
-    if (izin) {
-      izin.durum = 'Onaylandı';
-      this.bekleyenIzinler = this.izinTalepleri.filter(izin => izin.durum === 'Bekliyor');
-      console.log('İzin onaylandı');
-    }
+    this.ikService.izinDurumGuncelle(id, 'Onaylandı').subscribe(() => {
+      this.loadMockData();
+      this.snackBar.open('İzin onaylandı ve personel durumu güncellendi.', 'Tamam', { duration: 3000 });
+    });
   }
 
   izinReddet(id: string) {
-    const izin = this.izinTalepleri.find(i => i.id === id);
-    if (izin) {
-      izin.durum = 'Reddedildi';
-      this.bekleyenIzinler = this.izinTalepleri.filter(izin => izin.durum === 'Bekliyor');
-      console.log('İzin reddedildi');
-    }
+    this.ikService.izinDurumGuncelle(id, 'Reddedildi').subscribe(() => {
+      this.loadMockData();
+      this.snackBar.open('İzin talebi reddedildi.', 'Tamam', { duration: 3000 });
+    });
   }
 
   // Vardiya işlemleri
   vardiyaEkle() {
-    if (this.vardiyaForm.valid) {
-      const formValue = this.vardiyaForm.value;
-      const personel = this.personeller.find(p => p.id === formValue.personelId);
-      
-      const yeniVardiya: VardiyaPlani = {
-        id: Date.now().toString(),
-        personelAdi: personel ? `${personel.ad} ${personel.soyad}` : '',
-        ...formValue
-      };
-      
-      this.vardiyaPlanlari.push(yeniVardiya);
-      this.vardiyaForm.reset();
-      console.log('Vardiya planı eklendi');
-    }
+    if (!this.vardiyaForm.valid) return;
+    this.ikService.vardiyaEkle(this.vardiyaForm.value).subscribe({
+      next: () => {
+        this.vardiyaForm.reset();
+        this.loadMockData();
+        this.snackBar.open('Vardiya planı eklendi.', 'Tamam', { duration: 3000 });
+      },
+      error: (err) => this.snackBar.open(err?.message || 'Vardiya eklenemedi.', 'Tamam', { duration: 4000 }),
+    });
   }
 
   vardiyaSil(id: string) {
     this.vardiyaPlanlari = this.vardiyaPlanlari.filter((v: VardiyaPlani) => v.id !== id);
-    console.log('Vardiya planı silindi');
   }
 
   // Arama ve filtreleme
