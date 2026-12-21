@@ -1,29 +1,34 @@
-# Final QA ve Yayın Hazırlığı Raporu (`v1.0.0-rc.1`)
+# Final QA ve Güvenlik/İş Mantığı İyileştirme Raporu (`v2.0.0-rc.1`)
 
-**Tarih:** 2026-12-15  
-**Branch:** `feature/rbac-ui-redesign` (yerel release candidate — `main` birleştirmesi ve remote push yapılmadı)  
-**Kapsam:** Sentetik/mock verilerle çalışan eğitim ve portföy amaçlı frontend demosu.
+**Tarih:** 2026-12-21  
+**Branch:** `feature/security-business-logic-improvements` (temel: `main` @ `25774d4`)  
+**Kapsam:** Sentetik verilerle çalışan çift modlu (Demo Modu + yerel Node/Express/SQLite Server Modu) portföy HBYS uygulaması.
 
 ---
 
-## 1. Kalite Kontrol Matrisi
+## 1. Kalite Kontrol ve Güvenlik Matrisi
 
 | Kontrol Maddesi | Durum | Kanıt / Gözlem |
 | --- | --- | --- |
-| **12 yerleşik rol giriş ve rota/izin erişim kontrolleri** | **PASS** | `src/app/services/rbac-admin.spec.ts` içinde 12 rolün tamamı için pozitif/negatif `roleGuard` ve `admin` en az yetki testleri geçti. |
-| **Admin kullanıcı ve rol yönetimi** | **PASS** | `rbac-admin.spec.ts` & `dashboard.component.spec.ts`: kullanıcı CRUD, pasif hesap engeli, son aktif admin koruması, çoklu rol ve dinamik izin matrisi doğrulandı. |
-| **Uçtan uca klinik işlem ve faturalama senaryosu** | **PASS** | `src/app/services/clinical-workflow.integration.spec.ts`: Hasta -> Randevu -> Muayene -> Lab/Radyoloji istem & onay -> Doktor kontrol -> Fatura & Tahsilat + hasta izolasyonu geçti. |
-| **Raporlama ve yetki kontrollü CSV dışa aktarma** | **PASS** | `src/app/services/raporlama.service.spec.ts` & `raporlama.component.spec.ts`: rol bazlı alan gizleme, dinamik filtreleme ve `rapor:export` iptali sonrası CSV engellemesi doğrulandı. |
-| **Stok ve İK işlemleri** | **PASS** | `stok.service.ts` ve `insan-kaynaklari.service.ts` raporlama hesaplamaları + tarayıcıda `/stok-yonetimi` (3 stok kalemi) ve `/insan-kaynaklari` (3 personel) ekranları doğrulandı. |
-| **Tüm rota ve menü bağlantıları** | **PASS** | `sidebar.component.spec.ts` ve `auth.guards.spec.ts`: tüm sidebar bağlantılarının tanımlı rotalarla eşleştiği ve dinamik izinlere göre filtrelendiği doğrulandı. |
-| **Responsive kontroller (390, 768, 1024, 1440, 1920 px)** | **PASS** | Tarayıcı alt ajanı ile `/doktor-ekrani` 5 boyutta (390×844, 768×1024, 1024×768, 1440×900, 1920×1080) ve `/hastalar` + `/insan-kaynaklari` 768×1024 boyutunda taşma olmadan doğrulandı. |
-| **Erişilebilirlik ve tarayıcı konsol hataları** | **PASS** | `/doktor-ekrani`, `/dashboard`, `/raporlama` ve `/radyoloji` (`forkJoin` + `ChangeDetectorRef.markForCheck()` düzeltmesi sonrası) ekranlarında **0** konsol/ağ hatası (`NG0100` giderildi); `<nav aria-label="Ana navigasyon">` ve `<main>` semantik landmark'ları mevcut. |
-| **Gizli anahtar ve gerçek KVKV/PII taraması** | **PASS** | `src/` altında `Select-String` taramasında API anahtarı, token veya private key bulunmadı (`0` eşleşme). Tüm hasta/personel verileri sentetik demo kayıtlarıdır. |
-| **Production build & tüm testler** | **PASS** | `npm run build` (`0` hata, `0` uyarı, Initial `368.97 kB`, `17` statik rota); `npx ng test --watch=false --browsers=ChromeHeadless` (`Executed 41 of 41 SUCCESS`). |
-| **GitHub Pages `--base-href` ve SPA `404.html` hazırlığı** | **PASS** | `npx ng build --configuration production --base-href /Hastane-Bilgi-Otomasyon/` (`0` hata) + `404.html` kopyalama doğrulandı; `.github/workflows/deploy-gh-pages.yml` (`workflow_dispatch`) oluşturuldu. |
+| **Typecheck (Angular + Backend)** | **PASS** | `npm run typecheck` (`tsc --noEmit -p tsconfig.app.json && tsc --noEmit -p tsconfig.server.json`) — `0` hata. |
+| **Statik Lint & Gizli Anahtar Taraması** | **PASS** | `npm run lint` (`scripts/lint-and-secret-check.mjs`) — `0` gizli anahtar, `0` yasaklı kalıp. |
+| **Backend API Güvenlik, RBAC, İzolasyon & Kalıcılık Testleri** | **PASS** | `npm run test:server` — `8/8 PASS` (401 oturumsuz red, `HttpOnly`/`SameSite` çerez, CSRF 403, hasta/doktor/mali/sekreter/lab/radyoloji/admin izolasyonu, son aktif admin koruması, pasif hesap oturum iptali, canlı rol güncellemesi, çift randevu/geçmiş tarih engeli, kuruş faturalama/idempotency, negatif stok engeli, İK doğrulamaları, CSV formül nötralizasyonu, sunucu yeniden başlatma sonrası SQLite kalıcılığı). |
+| **Angular Karma/Jasmine Test Paketi (18 Regresyon Dahil)** | **PASS** | `npx ng test --watch=false --browsers=ChromeHeadless` — `53/53 SUCCESS` (`1.02s`). |
+| **Production Build & Bütçe Kontrolü** | **PASS** | `npm run build` — Exit `0`, `29.51s`, Initial `392.81 kB` raw / `109.05 kB` transfer, `17` prerender rota, `0` bütçe uyarısı. |
+| **GitHub Pages Build** | **PASS** | `npm run build:gh-pages` (`--base-href /Hastane-Bilgi-Otomasyon/`) — Exit `0`, `27.73s`. |
+| **Production Bağımlılık Güvenlik Denetimi** | **PASS** | `npm audit --omit=dev --audit-level=high` — **`0` açık** (`@angular/*` `20.3.36`, `@angular/ssr` `20.3.43`, `@angular/material` `20.2.14`, Express alt bağımlılıkları uyumlu sürümlere güncellendi; `--force` kullanılmadı). Dev-only zincirde `17` açık raporlandı. |
+| **Canlı Tarayıcı QA (Demo + Server Mode)** | **PASS** | Server Mode (`admin@hastane.com` → `POST /api/auth/login` 200 OK → `/dashboard`, demo bandı gizli) ve Demo Mode (`dr.ahmet@hastane.com`, `admin@hastane.com`, Demo uyarı bandı + sıfırlama butonu, maskeli TC, `/doktor-ekrani`, `/hastalar`, `/randevular`, `/dashboard`, `/mali-isler`, `/stok-yonetimi`, `/insan-kaynaklari`, `/raporlama`) doğrulandı. İlk koşuda yakalanan `LoginComponent` `NG0100` hatası `signal()` ile, `/mali-isler` TC maskelemesi `maskTcKimlik()` ile giderildi. |
+| **Responsive Doğrulama (6 Çözünürlük)** | **PASS** | `360×800`, `390×844`, `768×1024`, `1024×768`, `1440×900`, `1920×1080` çözünürlüklerinde sayfa seviyesi yatay taşma yok, kırık görsel (`0`) yok. |
+| **GitHub Actions CI İş Akışı** | **PASS** | `.github/workflows/ci.yml` eklendi (`npm ci`, typecheck, lint/secret scan, server testleri, Karma testleri, production build, GH Pages build, `npm audit --omit=dev --audit-level=high`). |
 
 ---
 
-## 2. Yayın Öncesi Notlar
-- `main` dalı başlangıç commit'inde (`4f62051`) korunmuştur.
-- Remote push, `main` merge veya GitHub Pages yayını kullanıcı onayı beklenerek yapılmamıştır.
+## 2. Öncesi / Sonrası Karşılaştırması
+
+| Metrik | Başlangıç (`main` @ `25774d4`) | Güncel Branch |
+| --- | --- | --- |
+| Karma/Jasmine Testleri | `41 SUCCESS` (`6.49s`) | `53 SUCCESS` (`1.02s`) |
+| Backend API Testleri | `0` | `8 PASS` |
+| Initial Bundle (Raw / Transfer) | `368.97 kB` / `102.12 kB` | `392.81 kB` / `109.05 kB` |
+| Production Build Süresi | `33.81s` | `29.51s` |
+| Production Audit Açıkları | `12` (`9` high, `2` critical) | **`0`** |

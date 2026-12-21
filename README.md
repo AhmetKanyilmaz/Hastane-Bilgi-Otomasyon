@@ -1,7 +1,24 @@
 # Hastane Bilgi Yönetim Sistemi (HBYS)
-**Canlı Demo (GitHub Pages):** https://ahmetkanyilmaz.github.io/Hastane-Bilgi-Otomasyon/
 
-Kurumsal lacivert ve turkuaz tasarım diline sahip, **12 yerleşik rol** + dinamik özel rol desteği, işlem bazlı yetkilendirme (RBAC), modüller arası klinik/mali veri akışı ve rol tabanlı dinamik raporlama sunan modern Hastane Bilgi Yönetim Sistemi arayüzü.
+**Canlı Demo (GitHub Pages — Demo Modu):** https://ahmetkanyilmaz.github.io/Hastane-Bilgi-Otomasyon/
+
+Angular `20.3`, Angular Material `20.2`, TypeScript `5.8`, RxJS, Signals, Apache ECharts ve yerel Node.js/Express/SQLite backend mimarisi üzerine kurulu, **12 yerleşik rol** + dinamik özel rol desteği, işlem ve kayıt bazlı erişim kontrolü, tutarlı klinik/mali iş kuralları ve otomatik test paketine sahip portföy HBYS uygulaması.
+
+> [!IMPORTANT]
+> **Kapsam ve Güvenlik Uyarısı:** Bu proje tamamen **sentetik verilerle** geliştirilmiş bir eğitim ve portföy uygulamasıdır. Gerçek hastane kullanımı, tıbbi karar desteği, KVKK/HIPAA uyumluluğu veya gerçek SGK/MEDULA/e-Fatura/banka entegrasyonu **sunmaz**. Uygulamaya gerçek kişisel veya sağlık verisi girmeyiniz.
+
+---
+
+## Demo Modu ile Server Modu Farkı
+
+Uygulama iki açık çalışma modunu birbirinden kesin olarak ayırır:
+
+| Özellik | Demo Modu (Varsayılan / GitHub Pages) | Server Modu (Yerel Backend + SQLite) |
+| --- | --- | --- |
+| **Veri Deposu** | Merkezi `DemoRepositoryService` (`localStorage` `hbys_demo_v1:*`) | Node.js + Express + SQLite (`node:sqlite`, WAL, FK, transaction) |
+| **Kimlik Doğrulama** | Tarayıcı içi sentetik demo oturumu (**gerçek güvenlik sunmaz**) | `scrypt` parola hash, sunucu oturum tablosu, `HttpOnly` + `SameSite` çerez, `X-CSRF-Token` |
+| **Yetki ve Kayıt İzolasyonu** | Servis ve rota seviyesinde kontrol + demo sıfırlama butonu | Her istekte canlı DB rol/aktiflik doğrulaması, kayıt bazlı izolasyon, CORS allowlist ve rate limit |
+| **Bağlantı Hatası Davranışı** | Çevrimdışı statik çalışır | Sunucu erişilemezse **sessizce Demo Moduna geçmez**, açık hata gösterir |
 
 ---
 
@@ -9,125 +26,74 @@ Kurumsal lacivert ve turkuaz tasarım diline sahip, **12 yerleşik rol** + dinam
 
 ![Modern Doktor Paneli](docs/screenshots/doktor-ekrani.png)
 
-*60/40 masaüstü bölünmüş görünüm: sol tarafta arama ve durum filtreli günlük hasta sırası + randevu zaman çizelgesi, sağ tarafta Özet, Muayene, Tetkikler ve Geçmiş sekmeleri (maskelenmiş TC kimlik gösterimi ile).*
+*60/40 masaüstü bölünmüş görünüm: günlük hasta sırası, deterministik randevu zaman çizelgesi, Özet / Muayene / Tetkikler / Geçmiş sekmeleri ve maskelenmiş TC kimlik gösterimi.*
 
 ---
 
 ## Temel Özellikler
 
-- **Rol Bazlı Yetkilendirme (RBAC):** `authGuard` ve `roleGuard` ile korunan tüm rotalar, canlı rol/izin matrisine göre dinamik filtrelenen sidebar menüsü ve işlem bazlı izin kontrolleri.
-- **12 Yerleşik Rol + Dinamik Özel Rol:** `admin`, `hastane_yoneticisi`, `doktor`, `hemsire`, `laborant`, `radyoloji_teknisyeni`, `mali_personel`, `ik_personeli`, `depo_sorumlusu`, `sekreter`, `eczaci`, `hasta` ve çoklu rol atama desteği.
-- **En Az Yetki İlkesi:** `admin` rolü sistem, finans, İK, stok ve operasyonel raporlarla sınırlandırılmıştır; gereksiz klinik muayene/sonuç onaylama izinlerine sahip değildir.
-- **Modüller Arası Klinik & Mali Veri Akışı:** Doktor muayene istemleri otomatik olarak Laboratuvar ve Radyoloji kuyruklarına aktarılır; onaylanan sonuçlar doktor ekranına yansır ve faturalanabilir işlemler mükerrer önleme korumasıyla muhasebeye iletilir.
-- **Dinamik Raporlama & Apache ECharts:** Tüm istatistikler aktif servislerden dinamik hesaplanır; tarih/departman filtreleri, çizgi/sütun grafikleri ve yetki kontrollü CSV dışa aktarma sunar.
-- **Türkçe Yerelleştirme & Responsive Tasarım:** `tr-TR` tarih, saat ve `TRY (₺)` para birimi formatları; `390px`–`1920px` arası taşmasız responsive yerleşim.
+- **Çift Modlu Mimari ve Veri Bütünlüğü:** GitHub Pages statik yayını Demo Modu ile çalışmaya devam eder; yerel kurulumda Server Modu gerçek SQLite veritabanı ve Express REST API kullanır.
+- **Güvenli Kimlik Doğrulama ve RBAC (Server Modu):** `scrypt` parola hash'leme, sunucu tarafı oturum tablosu, `HttpOnly`/`SameSite` çerezleri (`NODE_ENV=production` ortamında `Secure` zorunlu ve `SESSION_SECRET` ortam değişkeni şart), `X-CSRF-Token` koruması, CORS allowlist, rate limiting ve varsayılan-red (`deny-by-default`) yetkilendirme.
+- **Canlı Oturum ve Kayıt Bazlı Erişim Kontrolü:** Pasifleştirilen kullanıcının mevcut oturumu anında geçersiz kılınır; rol değişiklikleri anında yansır; son aktif `admin` pasifleştirilemez. Hasta yalnızca kendi kayıtlarına, doktor atandığı hastalara erişir; mali personel klinik notlara erişemez; sistem yöneticisine otomatik klinik yetki verilmez; laboratuvar ve radyoloji onay izinleri (`lab:approve`, `radyoloji:approve`) ayrıdır.
+- **Deterministik Randevu ve Merkezi Hasta Kaydı:** Rastgele slot üretimi kaldırıldı. Doktor çalışma saatleri ve mevcut aktif randevulardan gerçek müsait slot hesaplanır; geçmiş tarih, çalışma saati dışı ve çift randevu engellenir; iptal edilen slot tekrar açılır.
+- **Klinik İş Akışı ve Durum Makinesi:** `Hasta Kaydı → Randevu → Muayene → Tetkik İstemi → Lab/Radyoloji → Sonuç/Rapor Girişi → Yetkili Onayı → Doktor Sonuç Görüntüleme → Fatura`. Rapor veya sonuç girilmeden onay yapılamaz; onaylı kayıtlar sessizce değiştirilemez.
+- **Kuruş Bazlı Faturalandırma:** Tüm finansal tutarlar tam sayı kuruş mantığıyla hesaplanır; negatif, sıfır, NaN, kalan bakiyeyi aşan ve iptal edilmiş faturaya ödeme reddedilir; kısmi/tam tahsilat geçmişi ve kalıcı `referenceId` idempotency koruması uygulanır. Sigorta payı ve hasta payı yapılandırılabilir demo kurallarıyla ayrı gösterilir.
+- **Merkezi Stok, İK ve Dinamik Raporlama:** Negatif stok ve mükerrer stok hareketi engellenir; İK modülünde mükerrer sicil, geçersiz izin tarihi ve çakışan vardiya kontrol edilir. Dashboard ve Raporlama sabit sayılar yerine canlı verilerden rol kapsamına göre hesaplanır; CSV dışa aktarma formül enjeksiyonuna (`=`, `+`, `-`, `@`) karşı korumalıdır.
+- **Türkçe Sayı ve Para Biçimlendirme (`tr-TR`):** `TrNumberInputDirective` ve `TrCurrencyPipe` ile `25000 → 25.000`, `25000,50 → 25.000,50` ve `₺25.000,50` canlı yazım ve yapıştırma desteği.
 
 ---
 
-## Kullanıcı Rolleri ve Yetki Matrisi
+## Mimari ve Veritabanı Yapısı
 
-| Rol | Ana Erişim Alanları | Temel İzinler |
-| --- | --- | --- |
-| `admin` | Admin Paneli, Mali İşler, İK, Stok, Raporlama (Mali/İK/Stok) | `admin:manage`, `fatura:manage`, `stok:manage`, `ik:manage`, `rapor:view`, `rapor:export` |
-| `hastane_yoneticisi` | Yönetimsel Özet, Mali İşler, İK, Stok, Raporlama (Mali/İK/Stok) | `fatura:manage`, `stok:manage`, `ik:manage`, `rapor:view`, `rapor:export` |
-| `doktor` | Doktor Paneli, Hastalar, Poliklinik, Lab, Radyoloji, Klinik Raporlar | `hasta:read`, `hasta:write`, `randevu:manage`, `muayene:write`, `istem:create`, `rapor:view`, `rapor:export` |
-| `hemsire` | Hastalar, Poliklinik, Randevular, Lab | `hasta:read`, `randevu:manage`, `istem:create` |
-| `laborant` | Laborant Ekranı, Laboratuvar, Radyoloji | `lab:process`, `lab:approve` |
-| `radyoloji_teknisyeni` | Radyoloji Ekranı | `radyoloji:process`, `radyoloji:approve` |
-| `mali_personel` | Mali İşler, Muhasebe, Stok, Mali/Stok Raporlar | `fatura:manage`, `stok:manage`, `rapor:view`, `rapor:export` |
-| `ik_personeli` | İnsan Kaynakları | `ik:manage` |
-| `depo_sorumlusu` | Stok Yönetimi | `stok:manage` |
-| `sekreter` | Hasta Kabul, Poliklinik, Randevular, Doktor Randevu | `hasta:read`, `hasta:write`, `randevu:manage` |
-| `eczaci` | Stok Yönetimi | `stok:manage` |
-| `hasta` | Randevularım, Doktor Randevu | `randevu:manage` |
+```text
+├── server/
+│   ├── config.ts                 # Ortam değişkeni doğrulama (prod SESSION_SECRET zorunlu)
+│   ├── app.ts / index.ts         # Express 5 API sunucusu
+│   ├── db/
+│   │   ├── database.ts           # node:sqlite bağlantısı, WAL, FK, transaction, scrypt
+│   │   ├── migrations.ts         # 26 tablo, FK, UNIQUE, CHECK ve indeksler
+│   │   └── seed.ts               # Sentetik 12 rol, 12 kullanıcı ve örnek kayıtlar
+│   ├── middleware/security.ts    # CORS, rate limit, session loader, CSRF, RBAC
+│   ├── routes/                   # auth.routes.ts, clinical.routes.ts, finance-ops.routes.ts
+│   └── tests/                    # Node.js API güvenlik ve iş kuralı entegrasyon testleri
+└── src/app/
+    ├── core/
+    │   ├── auth/                 # RBAC matrisi ve rota guard'ları
+    │   ├── runtime/              # AppModeService (Demo/Server), ApiClientService
+    │   ├── data/                 # DemoRepositoryService (izole hbys_demo_v1:*)
+    │   ├── directives/ & pipes/  # TrNumberInputDirective, TrCurrencyPipe
+    │   └── utils/                # format-tr.util.ts (Europe/Istanbul, kuruş, maskeleme)
+    ├── components/               # Login (mod seçici), Layout (demo uyarı bandı), Navbar, Sidebar
+    ├── features/                 # Lazy-loaded modüller (HTML/SCSS/TS ayrıştırılmış)
+    └── services/                 # Auth, Poliklinik, Randevu, Lab, Radyoloji, Fatura, Stok, İK, Dashboard, Raporlama
+```
 
----
-
-## Admin Yönetim Paneli
-
-![Admin Yönetim Paneli](docs/screenshots/dashboard-admin.png)
-
-- Kullanıcı ekleme, güncelleme, departman ve **çoklu rol** atama.
-- Aktif/pasif hesap yönetimi (pasif hesapların oturum açması engellenir; son aktif `admin` pasifleştirilemez).
-- Dinamik rol oluşturma/düzenleme ve `ALL_PERMISSIONS` işlem bazlı izin matrisi (değişiklikler menülere ve rota guard'larına anında yansır).
-- Kullanıcı ve rol değişiklikleri için demo işlem geçmişi.
-
----
-
-## Klinik ve İdari Modüller
-
-| Giriş Ekranı | Hasta İşlemleri |
-| --- | --- |
-| ![Giriş Ekranı](docs/screenshots/login.png) | ![Hasta İşlemleri](docs/screenshots/hastalar.png) |
-
-| Poliklinik Yönetimi | Randevu Takip |
-| --- | --- |
-| ![Poliklinik](docs/screenshots/poliklinik.png) | ![Randevu Takip](docs/screenshots/randevular.png) |
-
-| Doktor Randevu | Laboratuvar |
-| --- | --- |
-| ![Doktor Randevu](docs/screenshots/doktor-randevu.png) | ![Laboratuvar](docs/screenshots/laboratuvar.png) |
-
-| Radyoloji | Mali İşler |
-| --- | --- |
-| ![Radyoloji](docs/screenshots/radyoloji.png) | ![Mali İşler](docs/screenshots/mali-isler.png) |
-
-| İnsan Kaynakları | Stok Yönetimi |
-| --- | --- |
-| ![İnsan Kaynakları](docs/screenshots/insan-kaynaklari.png) | ![Stok Yönetimi](docs/screenshots/stok-yonetimi.png) |
-
-| Dinamik Raporlama (ECharts) | Tablet Görünümü (768×1024) |
-| --- | --- |
-| ![Raporlama](docs/screenshots/raporlama.png) | ![Tablet Responsive](docs/screenshots/insan-kaynaklari-tablet.png) |
+**SQLite Tabloları:** `users`, `roles`, `permissions`, `role_permissions`, `user_roles`, `sessions`, `departments`, `doctors`, `patients`, `appointments`, `examinations`, `clinical_orders`, `lab_results`, `radiology_reports`, `service_catalog`, `invoices`, `invoice_items`, `payments`, `stock_items`, `stock_movements`, `suppliers`, `stock_requests`, `employees`, `leave_requests`, `shift_schedules`, `audit_logs`, `schema_migrations`.
 
 ---
 
-## Modüller Arası İş Akışı Diyagramı
+## Modüller Arası İş Akışı
 
 ```mermaid
 flowchart LR
   A["Hasta Kaydı & Randevu"] --> B["Doktor Muayenesi"]
   B --> C["Tetkik İstemi (Lab / Radyoloji)"]
-  C --> D["Laboratuvar / Radyoloji Kuyruğu"]
-  D --> E["Sonuç Girişi & Yetkili Onayı"]
-  E --> F["Doktor Sonuç Kontrolü"]
-  E --> G["Faturalandırma (Mükerrer Korumalı)"]
-  G --> H["Muhasebe & Tahsilat"]
-  A -.-> R["Rol Tabanlı Dinamik Raporlama & CSV"]
+  C --> D["Lab / Radyoloji Kuyruğu"]
+  D --> E["Sonuç / Rapor Girişi & Yetkili Onayı"]
+  E --> F["Doktor Sonuç Görüntüleme"]
+  E --> G["Kuruş Bazlı Fatura (Idempotent)"]
+  G --> H["Kısmi / Tam Tahsilat"]
+  A -.-> R["Rol Kapsamlı Dinamik Dashboard & Güvenli CSV"]
   E -.-> R
   H -.-> R
 ```
 
 ---
 
-## Kullanılan Teknolojiler
-
-- **Framework:** Angular `20.1` (`provideZonelessChangeDetection()`, standalone bileşenler, lazy-loaded rotalar)
-- **UI Kütüphanesi:** Angular Material `20.1` (Material 3 `mat.theme()`)
-- **Grafikler:** Apache ECharts `echarts/core` (tree-shaken `LineChart`, `BarChart`, `CanvasRenderer`)
-- **Dil & Reaktif Yapı:** TypeScript `5.8`, RxJS `7.8`, Angular Signals
-- **Test:** Karma `6.4` & Jasmine `5.8` (`ChromeHeadless`)
-
----
-
-## Proje Mimarisi
-
-```text
-src/app/
-├── core/auth/          # RBAC yapılandırması, izinler ve authGuard / roleGuard
-├── components/
-│   ├── auth/           # Login ve Unauthorized ekranları
-│   └── layout/         # Lacivert/turkuaz uygulama kabuğu, navbar ve dinamik sidebar
-├── features/           # Lazy-loaded modüller (doktor-ekrani, hasta, poliklinik, lab, radyoloji, mali, ik, stok, raporlama, dashboard)
-├── models/             # TypeScript veri modelleri
-└── services/           # AuthService, PoliklinikService, RadyolojiService, StokService, InsanKaynaklariService, RaporlamaService
-```
-
----
-
 ## Demo Hesapları (Sentetik Veri)
 
-Tüm demo hesaplar için ortak şifre: `123456`
+- **Demo Modu ortak şifre:** `123456`
+- **Yerel Server Modu varsayılan geliştirme seed şifresi:** `SEED_USER_PASSWORD` ortam değişkeni (yerelde tanımlı değilse `HbysDemo!2026`; `.env.example` içinde geçerli parola veya gizli anahtar bulunmaz)
 
 | Rol | E-posta |
 | --- | --- |
@@ -148,29 +114,77 @@ Tüm demo hesaplar için ortak şifre: `123456`
 
 ## Kurulum ve Çalıştırma
 
+**Gereksinimler:** Node.js `22+` (`node:sqlite` yerleşik modülü kullanılır) ve `npm`.
+
 ```bash
 npm ci
+
+# 1) Sadece Frontend (Demo Modu — http://localhost:4200)
 npm start
+
+# 2) Yerel Backend API + SQLite (Server Modu — http://localhost:3001)
+npm run start:server
 ```
 
-Tarayıcıda `http://localhost:4200` adresini açın.
+### Test, Build ve Güvenlik Komutları
 
 ```bash
-# Production build
-npm run build
-
-# Birim ve entegrasyon testleri
-npx ng test --watch=false --browsers=ChromeHeadless
+npm run typecheck                                   # Angular + Backend TypeScript kontrolü
+npm run lint                                        # Statik hijyen ve gizli anahtar taraması
+npm run test:server                                 # Backend API güvenlik ve iş kuralı testleri
+npx ng test --watch=false --browsers=ChromeHeadless # Angular Karma/Jasmine testleri
+npm run build                                       # Production build (SSR + CSR)
+npm run build:gh-pages                              # GitHub Pages build
+npm audit --omit=dev --audit-level=high             # Production bağımlılık güvenlik denetimi
 ```
 
 ---
 
-## Test Sonuçları ve Performans Karşılaştırması
+## Gerçek Test Sonuçları ve Performans Karşılaştırması
 
-| Metrik | Başlangıç (`main` @ `4f62051`) | Release Candidate (`feature/rbac-ui-redesign`) |
+Aynı yerel ortamda ölçülen başlangıç (`main` @ `25774d4`) ve güncel (`feature/security-business-logic-improvements`) değerler:
+
+| Metrik | Başlangıç (`main` @ `25774d4`) | Güncel Branch |
 | --- | --- | --- |
-| **Initial Bundle (Raw)** | `636.38 kB` | `368.97 kB` (`-42%`) |
-| **Initial Bundle (Transfer)** | `156.69 kB` | `102.00 kB` |
-| **Bütçe Uyarıları** | `5` uyarı | `0` uyarı |
-| **Otomatik Testler** | `2 FAILED / 0 SUCCESS` | `41 SUCCESS / 0 FAILED` |
-| **Korunan Rotalar & Roller** | `0` korunan rota, `4` mock kullanıcı | `14` korunan rota, `12` yerleşik rol + özel rol |
+| **Angular Karma/Jasmine Testleri** | `41 SUCCESS / 0 FAILED` (`6.49s`) | `53 SUCCESS / 0 FAILED` (`1.02s`) |
+| **Backend API Entegrasyon Testleri** | Yok | `8 PASS / 0 FAIL` (`1.87s`) |
+| **Initial Bundle (Raw / Transfer)** | `368.97 kB` / `102.12 kB` | `392.81 kB` / `109.05 kB` (`0` bütçe uyarısı) |
+| **Production Build Süresi** | `33.81s` | `29.51s` (`17` prerender rota) |
+| **GitHub Pages Build Süresi** | `30.76s` | `27.73s` |
+| **Production Bağımlılık Denetimi (`--omit=dev`)** | `12` açık (`1` moderate, `9` high, `2` critical) | **`0` açık** (`npm audit fix --force` kullanılmadan) |
+| **Tüm Bağımlılıklar (`dev` dahil)** | `60` açık (`35` high, `6` critical) | `17` dev-only açık (`karma`/`build` zinciri) |
+
+---
+
+## Ekran Görüntüleri
+
+| Giriş Ekranı | Admin Paneli |
+| --- | --- |
+| ![Giriş Ekranı](docs/screenshots/login.png) | ![Admin Paneli](docs/screenshots/dashboard-admin.png) |
+
+| Hasta İşlemleri | Randevu Takip |
+| --- | --- |
+| ![Hasta İşlemleri](docs/screenshots/hastalar.png) | ![Randevu Takip](docs/screenshots/randevular.png) |
+
+| Mali İşler | Dinamik Raporlama (ECharts) |
+| --- | --- |
+| ![Mali İşler](docs/screenshots/mali-isler.png) | ![Raporlama](docs/screenshots/raporlama.png) |
+
+---
+
+## Bilinen Sınırlamalar
+
+- **Klinik ve Mevzuat Sınırı:** Proje gerçek sağlık verisi işlemek üzere tasarlanmamıştır; KVKK, Sağlık Bakanlığı HBYS/e-Nabız, MEDULA, SGK, e-Fatura veya banka POS entegrasyonu içermez.
+- **Dev Bağımlılıkları:** `npm audit --omit=dev` **0** açık bildirmektedir; geliştirme zincirinde (`devDependencies` — Karma/Angular CLI alt bağımlılıkları) breaking major yükseltme gerektiren 17 dev-only açık kalmıştır.
+- **Demo Modu Kalıcılığı:** GitHub Pages üzerindeki Demo Modu yalnızca tarayıcı `localStorage` kullanır ve istemci taraflı olduğu için gerçek sunucu güvenliği sağlamaz.
+- **Frontend Server Modu Entegrasyonu:** Server Modu kimlik doğrulama (`HttpOnly` çerez + CSRF) ve tüm 26 SQLite tablosu + REST API uçları aktiftir; bazı ikincil frontend ekranları Demo Modu repository'si ile çalışır, tam API adaptasyonu kademeli olarak genişletilebilir.
+
+---
+
+## Geliştirme Süreci ve Yapay Zekâ Kullanımı
+
+Bu projenin mimari iyileştirme, güvenlik sertleştirme, backend/SQLite katmanı, iş kuralı doğrulamaları, bileşen ayrıştırma, otomatik regresyon testleri ve CI/CD yapılandırması geliştirme sürecinde **yapay zekâ destekli kodlama araçlarından** yararlanılmıştır.
+
+- **Yapay Zekâ Araçlarının Kullanıldığı Alanlar:** Mevcut kaynak kodun denetimi, Express + SQLite backend şeması ve API rotalarının yazımı, güvenlik katmanı (`scrypt`, `HttpOnly` oturum çerezi, CSRF, RBAC/kayıt izolasyonu), kuruş bazlı faturalama ve stok/İK iş kuralları, büyük inline Angular bileşenlerinin `.html`/`.scss`/`.ts` olarak ayrıştırılması, `tr-TR` sayı biçimlendirme yönergesi, 18 regresyon senaryosu, GitHub Actions CI iş akışı ve tarayıcı QA kontrolleri.
+- **Geliştirici Tarafından Belirlenen Doğrulanabilir Ürün Kararları:** Mevcut lacivert-turkuaz kurumsal tasarımın ve 12 yerleşik rol yapısının korunması; GitHub Pages statik yayınının Demo Modu ile çalışmaya devam etmesi ve Server Modu'nun ayrı bir yerel SQLite backend olarak ayrıştırılması; tüm verilerin sentetik kalması ve gerçek hastane/mevzuat uyumluluğu iddia edilmemesi; `main` dalına doğrudan müdahale edilmeden feature branch + Pull Request + CI akışıyla ilerlenmesi.
+- **Üretilen Kodun Doğrulanma Yöntemi:** Her fazda gerçek komut çıktılarıyla doğrulama yapılmıştır — TypeScript `tsc --noEmit` (frontend + backend), statik hijyen ve gizli anahtar taraması, Node.js API güvenlik ve iş kuralı entegrasyon testleri (`8/8 PASS`), Angular Karma/Jasmine birim ve regresyon testleri (`53/53 SUCCESS`), production ve GitHub Pages build ölçümleri, `npm audit --omit=dev` kontrolü ve canlı tarayıcı QA (`360px`–`1920px` responsive ve Demo/Server Mode doğrulaması).
