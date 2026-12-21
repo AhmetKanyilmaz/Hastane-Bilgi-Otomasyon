@@ -128,3 +128,54 @@ All 14 feature routes are lazy-loaded standalone components, **completely unprot
   - `/doktor-ekrani` two-column layout breaks severely at `862x706` (right panel compressed to ~70px, left panel pushed down).
   - `/mali-isler` top banner clipped under toolbar, `TRY` prefix paired with `$` icon, tab overflow at `862x706`.
   - `/dashboard` mixes Turkish/English date text (`15 December 2026, Tuesday`) and `$` icon with `TRY` currency.
+
+
+---
+
+# Phase 1 Baseline Audit (`main` @ `25774d4`)
+
+**Audit Date:** 2026-12-21  
+**Branch:** `feature/security-business-logic-improvements` (branched from `main` @ `25774d4`)
+
+## Measured Build, Test & Dependency Baseline
+
+| Metric | Measured Result |
+| --- | --- |
+| **Karma / Jasmine (`ChromeHeadless`)** | `41 SUCCESS / 0 FAILED` (`6.49s`) |
+| **Production Build (`npm run build`)** | Exit `0`, `33.81s` bundle gen (`37.52s` total), `17` prerendered routes, `0` budget warnings |
+| **Initial Bundle (Raw / Transfer)** | `368.97 kB` / `102.12 kB` |
+| **GitHub Pages Build (`--base-href /Hastane-Bilgi-Otomasyon/`)** | Exit `0`, `30.76s` bundle gen (`35.74s` total), `368.97 kB` / `102.12 kB` |
+| **`npm audit` (All Dependencies)** | `60` vulnerabilities (`3` low, `16` moderate, `35` high, `6` critical) |
+| **`npm audit --omit=dev` (Production Dependencies)** | `12` vulnerabilities (`1` moderate, `9` high, `2` critical) — `@angular/common`, `@angular/compiler`, `@angular/ssr`, `body-parser`, `path-to-regexp`, `proxy-addr`, `qs` |
+
+## Verified Findings (README Claims vs Source Code)
+
+1. **Persistence & Backend (`src/server.ts`):** Express server only serves Angular SSR and static assets; no data API or database exists. All module records are volatile in-memory arrays.
+2. **Authentication & RBAC (`src/app/services/auth.service.ts`, `auth.guards.ts`, `rbac.config.ts`):**
+   - Hardcoded password `'123456'`, `'mock-jwt-token'`, and `localStorage` session trusted on reload.
+   - Admin CRUD methods (`createUser`, `updateUser`, `toggleUserActive`, `createRole`, `updateRole`) lack service-level `admin:manage` authorization checks.
+   - `canAccessRoute()` defaults to `true` for routes missing from `ROUTE_REQUIRED_PERMISSIONS` (default-allow instead of deny-by-default).
+   - No record-level isolation (patient self-only, doctor assignment scope, financial staff clinical-note isolation).
+3. **Duplicate & Disconnected Data Sources:**
+   - Separate patient lists in `HastaService` and `PoliklinikService.mockHastalar` (mismatched names/TC numbers for IDs 1–3).
+   - Separate appointment stores in `PoliklinikService.mockRandevular` and `RandevuService.mockRandevular` with incompatible interfaces (`muayene.model.ts` vs `randevu.model.ts`).
+   - `StokService` and `InsanKaynaklariService` return fresh static arrays on every read; components mutate local copies.
+4. **Appointments (`poliklinik.service.ts:340-382`, `randevu.service.ts:439-454`):**
+   - Slot availability uses `Math.random() > 0.3`.
+   - `PoliklinikService.randevuAl()` logs to console and returns `of(true)` without creating any record.
+   - No double-booking prevention, past-date rejection, or working-hours validation.
+5. **Clinical Workflow (`poliklinik.service.ts`, `lab.service.ts`, `radyoloji.service.ts`):**
+   - `getMuayeneTarihi(_hastaId)` ignores patient ID and returns hardcoded history.
+   - `saveMuayene()` does not persist examinations.
+   - Missing `hastaId`/`doktorId` silently fall back to `'1'`.
+   - `LabService.onaylaServic()` and `RadyolojiService` mutation methods skip permission checks when `currentUser` is `null`.
+   - `RadyolojiService.onaylaRapor()` allows approval without an existing report; no state machine guards transitions.
+6. **Billing (`faturalama.service.ts`):**
+   - Floating-point currency math instead of integer kuruş.
+   - `odemeAl()` accepts negative, zero, NaN, and overpayment amounts, allows paying cancelled invoices, and logs to `console.log`.
+   - In-memory `processedActionRefs = new Set<string>()` resets on reload; hardcoded 80% insurance assumption.
+7. **Dashboard & Reporting (`dashboard.service.ts:32-57`, `raporlama.service.ts`):**
+   - `DashboardService` returns hardcoded numbers (`gunlukHasta: 145`, `gelirToplami: 45780`, etc.), contradicting README's dynamic statistics claim.
+   - `RaporlamaService.getSnapshot()` loads all services unconditionally and exposes unauthorized department names in `availableDepartments`.
+   - `inDateRange()` treats invalid dates as matching (`return true`), and `escapeCsv()` does not neutralize spreadsheet formula injection (`=`, `+`, `-`, `@`).
+8. **Frontend Maintainability:** Large inline-template components (`hasta-islemleri.component.ts` 1315 lines, `randevu-takip.component.ts` 1046 lines, `mali-isler.component.ts` 640 lines, `muhasebe-ekrani.component.ts` 627 lines, `laborant-ekrani.component.ts` 619 lines), synchronous Observable assumptions, and console-only buttons.
