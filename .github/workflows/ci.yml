@@ -1,0 +1,44 @@
+name: HBYS CI
+
+on:
+  push:
+    branches: [main, 'feature/**']
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck (Angular + Backend)
+        run: npm run typecheck
+
+      - name: Lint and secret scan
+        run: npm run lint
+
+      - name: Backend API integration tests
+        run: npm run test:server
+
+      - name: Angular Karma/Jasmine unit & regression tests
+        run: npx ng test --watch=false --browsers=ChromeHeadless
+
+      - name: Production build
+        run: npm run build
+
+      - name: GitHub Pages build
+        run: npm run build:gh-pages
+
+      - name: Production dependency security audit (fail on high/critical)
+        run: npm audit --omit=dev --audit-level=high
