@@ -1,12 +1,17 @@
 import { Injectable, inject } from '@angular/core';
 import { Observable, of } from 'rxjs';
-import { delay, map } from 'rxjs/operators';
+import { map, tap } from 'rxjs/operators';
 import { AuthService } from './auth.service';
 import { FaturalandirmaService } from '../features/faturalama/faturalama.service';
-import { 
-  RadyolojiIstek, 
-  RadyolojiTetkikTuru, 
-  RadyolojiOncelik, 
+import { DemoRepositoryService } from '../core/data/demo-repository.service';
+import { AppModeService } from '../core/runtime/app-mode.service';
+import { ApiClientService } from '../core/runtime/api-client.service';
+import { ApiRadiologyOrderDto, mapApiRadOrderToRadyolojiIstek } from '../core/api/hbys-dto.mapper';
+import { generateSecureId } from '../core/utils/format-tr.util';
+import {
+  RadyolojiIstek,
+  RadyolojiTetkikTuru,
+  RadyolojiOncelik,
   RadyolojiDurum,
   RadyolojiPersonel,
   RadyolojiCihaz,
@@ -16,92 +21,36 @@ import {
   RadyolojiUzmanlik,
   CihazDurum,
   RandevuDurum,
-  TETKIK_HAZIRLIK_TALIMATLARI
+  TETKIK_HAZIRLIK_TALIMATLARI,
 } from '../models/radyoloji.model';
 
+const DEMO_RAD_ORDERS_KEY = 'rad_orders';
+
+const ALLOWED_RAD_TRANSITIONS: Record<RadyolojiDurum, RadyolojiDurum[]> = {
+  [RadyolojiDurum.ISTEK_VERILDI]: [RadyolojiDurum.RANDEVU_VERILDI, RadyolojiDurum.CEKIM_DEVAM_EDIYOR, RadyolojiDurum.IPTAL],
+  [RadyolojiDurum.RANDEVU_VERILDI]: [RadyolojiDurum.HASTA_CAGRILDI, RadyolojiDurum.CEKIM_DEVAM_EDIYOR, RadyolojiDurum.IPTAL],
+  [RadyolojiDurum.HASTA_CAGRILDI]: [RadyolojiDurum.CEKIM_DEVAM_EDIYOR, RadyolojiDurum.IPTAL],
+  [RadyolojiDurum.CEKIM_DEVAM_EDIYOR]: [RadyolojiDurum.CEKIM_TAMAMLANDI, RadyolojiDurum.IPTAL],
+  [RadyolojiDurum.CEKIM_TAMAMLANDI]: [RadyolojiDurum.RAPOR_YAZILIYOR],
+  [RadyolojiDurum.RAPOR_YAZILIYOR]: [RadyolojiDurum.RAPOR_TAMAMLANDI],
+  [RadyolojiDurum.RAPOR_TAMAMLANDI]: [RadyolojiDurum.TESLIM_EDILDI],
+  [RadyolojiDurum.TESLIM_EDILDI]: [],
+  [RadyolojiDurum.IPTAL]: [],
+};
+
 @Injectable({
-  providedIn: 'root'
+  providedIn: 'root',
 })
 export class RadyolojiService {
+  private readonly demoRepo = inject(DemoRepositoryService);
+  private readonly appMode = inject(AppModeService);
+  private readonly api = inject(ApiClientService);
+  private readonly authService = inject(AuthService);
+  private readonly faturalandirmaService = inject(FaturalandirmaService);
 
-  // Mock radyoloji istekleri
-  private radyolojiIstekleri: RadyolojiIstek[] = [
-    {
-      id: 'RAD001',
-      hastaId: '1',
-      hastaAdi: 'Ali Yılmaz',
-      hastaTcKimlik: '12345678901',
-      doktorId: '1',
-      doktorAdi: 'Prof. Dr. Ahmet Kaya',
-      poliklinikAdi: 'Dahiliye',
-      istekTarihi: new Date('2025-07-17'),
-      istekSaati: '09:30',
-      tetkikTuru: RadyolojiTetkikTuru.BT,
-      tetkikAdi: 'Toraks BT',
-      klinikBilgi: 'Nefes darlığı, göğüs ağrısı',
-      onTani: 'Pnömoni şüphesi',
-      aciklama: 'Kontrastlı çekim yapılacak',
-      oncelik: RadyolojiOncelik.ACIL,
-      durum: RadyolojiDurum.RAPOR_TAMAMLANDI,
-      cekimTarihi: new Date('2025-07-17'),
-      cekimSaati: '14:30',
-      teknisyenId: 'TEK001',
-      teknisyenAdi: 'Fatma Demir',
-      raporTarihi: new Date('2025-07-17'),
-      raporlayanDoktorId: 'RAD001',
-      raporlayanDoktor: 'Dr. Mehmet Özkan',
-      maliyet: 350,
-      odemeYontem: 'Sigorta',
-      odemeDurum: 'Ödendi'
-    },
-    {
-      id: 'RAD002',
-      hastaId: '2',
-      hastaAdi: 'Ayşe Kaya',
-      hastaTcKimlik: '12345678902',
-      doktorId: '2',
-      doktorAdi: 'Doç. Dr. Fatma Demir',
-      poliklinikAdi: 'Kardiyoloji',
-      istekTarihi: new Date('2025-07-17'),
-      istekSaati: '10:15',
-      tetkikTuru: RadyolojiTetkikTuru.MR,
-      tetkikAdi: 'Kalp MR',
-      klinikBilgi: 'Kalp yetmezliği',
-      onTani: 'Kardiyomiyopati',
-      oncelik: RadyolojiOncelik.NORMAL,
-      durum: RadyolojiDurum.RANDEVU_VERILDI,
-      maliyet: 750,
-      odemeYontem: 'Kredi Kartı',
-      odemeDurum: 'Bekliyor'
-    },
-    {
-      id: 'RAD003',
-      hastaId: '3',
-      hastaAdi: 'Mehmet Öz',
-      hastaTcKimlik: '12345678903',
-      doktorId: '3',
-      doktorAdi: 'Prof. Dr. Mehmet Özkan',
-      poliklinikAdi: 'Ortopedi',
-      istekTarihi: new Date('2025-07-17'),
-      istekSaati: '11:00',
-      tetkikTuru: RadyolojiTetkikTuru.DIREKT_GRAFI,
-      tetkikAdi: 'Diz Grafisi (AP-Lateral)',
-      klinikBilgi: 'Diz ağrısı, şişlik',
-      onTani: 'Menisküs yırtığı şüphesi',
-      oncelik: RadyolojiOncelik.NORMAL,
-      durum: RadyolojiDurum.CEKIM_TAMAMLANDI,
-      cekimTarihi: new Date('2025-07-17'),
-      cekimSaati: '15:45',
-      teknisyenId: 'TEK002',
-      teknisyenAdi: 'Ahmet Yıldız',
-      maliyet: 75,
-      odemeYontem: 'Nakit',
-      odemeDurum: 'Ödendi'
-    }
-  ];
+  private radyolojiIstekleri: RadyolojiIstek[] = [];
 
-  // Mock personel verileri
-  private personel: RadyolojiPersonel[] = [
+  private readonly personel: RadyolojiPersonel[] = [
     {
       id: 'RAD001',
       ad: 'Mehmet',
@@ -110,42 +59,21 @@ export class RadyolojiService {
       uzmanlik: [RadyolojiUzmanlik.GENEL_RADYOLOJI, RadyolojiUzmanlik.TORAKS_RADYOLOJI],
       aktif: true,
       telefon: '0532 111 1111',
-      email: 'mehmet.ozkan@hastane.com'
-    },
-    {
-      id: 'RAD002',
-      ad: 'Zeynep',
-      soyad: 'Aydın',
-      unvan: 'Radyoloji Uzmanı',
-      uzmanlik: [RadyolojiUzmanlik.NORORADYOLOJI, RadyolojiUzmanlik.PEDIATRIK],
-      aktif: true,
-      telefon: '0532 111 1112',
-      email: 'zeynep.aydin@hastane.com'
+      email: 'mehmet.ozkan@hastane.com',
     },
     {
       id: 'TEK001',
-      ad: 'Fatma',
-      soyad: 'Demir',
-      unvan: 'Radyoloji Teknisyeni',
-      uzmanlik: [RadyolojiUzmanlik.GENEL_RADYOLOJI],
-      aktif: true,
-      telefon: '0532 111 1113',
-      email: 'fatma.demir@hastane.com'
-    },
-    {
-      id: 'TEK002',
-      ad: 'Ahmet',
+      ad: 'Caner',
       soyad: 'Yıldız',
       unvan: 'Radyoloji Teknisyeni',
       uzmanlik: [RadyolojiUzmanlik.GENEL_RADYOLOJI],
       aktif: true,
-      telefon: '0532 111 1114',
-      email: 'ahmet.yildiz@hastane.com'
-    }
+      telefon: '0532 111 1113',
+      email: 'caner.yildiz@hastane.com',
+    },
   ];
 
-  // Mock cihaz verileri
-  private cihazlar: RadyolojiCihaz[] = [
+  private readonly cihazlar: RadyolojiCihaz[] = [
     {
       id: 'CIH001',
       ad: 'BT Scanner 1',
@@ -157,7 +85,7 @@ export class RadyolojiService {
       durum: CihazDurum.AKTIF,
       sonBakimTarihi: new Date('2025-07-01'),
       sonKalibrasyon: new Date('2025-07-10'),
-      aktif: true
+      aktif: true,
     },
     {
       id: 'CIH002',
@@ -170,7 +98,7 @@ export class RadyolojiService {
       durum: CihazDurum.AKTIF,
       sonBakimTarihi: new Date('2025-06-28'),
       sonKalibrasyon: new Date('2025-07-05'),
-      aktif: true
+      aktif: true,
     },
     {
       id: 'CIH003',
@@ -183,62 +111,182 @@ export class RadyolojiService {
       durum: CihazDurum.AKTIF,
       sonBakimTarihi: new Date('2025-07-05'),
       sonKalibrasyon: new Date('2025-07-12'),
-      aktif: true
+      aktif: true,
     },
-    {
-      id: 'CIH004',
-      ad: 'Ultrason Cihazı 1',
-      marka: 'Samsung',
-      model: 'RS80A',
-      seriNo: 'SAM-2024-004',
-      tip: RadyolojiTetkikTuru.ULTRASON,
-      lokasyon: 'Radyoloji - Poliklinik',
-      durum: CihazDurum.AKTIF,
-      sonBakimTarihi: new Date('2025-07-08'),
-      aktif: true
-    }
   ];
 
-  private readonly authService = inject(AuthService);
-  private readonly faturalandirmaService = inject(FaturalandirmaService);
+  constructor() {
+    if (this.appMode.isDemoMode()) {
+      this.hydrate();
+    }
+    this.demoRepo.onReset$.subscribe(() => {
+      if (this.appMode.isDemoMode()) {
+        this.hydrate();
+      }
+    });
+  }
 
-  constructor() { }
+  private buildInitialOrders(): RadyolojiIstek[] {
+    return [
+      {
+        id: 'RAD001',
+        hastaId: '1',
+        hastaAdi: 'Ahmet Yılmaz',
+        hastaTcKimlik: '10000000146',
+        doktorId: '1',
+        doktorAdi: 'Dr. Ahmet Yılmaz',
+        poliklinikAdi: 'Dahiliye',
+        istekTarihi: new Date(),
+        istekSaati: '09:30',
+        tetkikTuru: RadyolojiTetkikTuru.BT,
+        tetkikAdi: 'Toraks BT',
+        klinikBilgi: 'Sentetik demo klinik bilgi',
+        onTani: 'Sentetik demo ön tanı',
+        oncelik: RadyolojiOncelik.ACIL,
+        durum: RadyolojiDurum.RAPOR_TAMAMLANDI,
+        maliyet: 650,
+        odemeDurum: 'Bekliyor',
+        rapor: {
+          id: 'RPR-SEED-1',
+          istekId: 'RAD001',
+          raporTarihi: new Date(),
+          raporlayanDoktorId: '6',
+          raporlayanDoktor: 'Caner Yıldız',
+          bulgu: 'Sentetik demo toraks bulguları normal sınırlarda.',
+          sonuc: 'Sentetik demo raporu: patoloji izlenmedi.',
+          kritikBulgu: false,
+          acilDurum: true,
+          onayDurum: 'Onaylandı',
+          onayTarihi: new Date(),
+        },
+      },
+      {
+        id: 'RAD002',
+        hastaId: '2',
+        hastaAdi: 'Fatma Demir',
+        hastaTcKimlik: '20000000238',
+        doktorId: '2',
+        doktorAdi: 'Doç. Dr. Fatma Demir',
+        poliklinikAdi: 'Kardiyoloji',
+        istekTarihi: new Date(),
+        istekSaati: '10:15',
+        tetkikTuru: RadyolojiTetkikTuru.MR,
+        tetkikAdi: 'Kalp MR',
+        klinikBilgi: 'Sentetik demo klinik bilgi',
+        onTani: 'Kardiyak değerlendirme',
+        oncelik: RadyolojiOncelik.NORMAL,
+        durum: RadyolojiDurum.RANDEVU_VERILDI,
+        maliyet: 1200,
+        odemeDurum: 'Bekliyor',
+      },
+      {
+        id: 'RAD003',
+        hastaId: '3',
+        hastaAdi: 'Mehmet Kaya',
+        hastaTcKimlik: '30000000320',
+        doktorId: '3',
+        doktorAdi: 'Prof. Dr. Mehmet Özkan',
+        poliklinikAdi: 'Ortopedi',
+        istekTarihi: new Date(),
+        istekSaati: '11:00',
+        tetkikTuru: RadyolojiTetkikTuru.DIREKT_GRAFI,
+        tetkikAdi: 'Diz Grafisi (AP-Lateral)',
+        klinikBilgi: 'Diz ağrısı',
+        onTani: 'Eklem değerlendirmesi',
+        oncelik: RadyolojiOncelik.NORMAL,
+        durum: RadyolojiDurum.CEKIM_TAMAMLANDI,
+        maliyet: 220,
+        odemeDurum: 'Bekliyor',
+      },
+    ];
+  }
 
-  // Radyoloji istekleri
+  private hydrate(): void {
+    this.radyolojiIstekleri = this.demoRepo.read<RadyolojiIstek[]>(DEMO_RAD_ORDERS_KEY, () => this.buildInitialOrders());
+  }
+
+  private persist(): void {
+    this.demoRepo.write(DEMO_RAD_ORDERS_KEY, this.radyolojiIstekleri);
+  }
+
   getRadyolojiIstekleri(): Observable<RadyolojiIstek[]> {
-    return of(this.radyolojiIstekleri).pipe(delay(300));
+    if (this.appMode.isServerMode()) {
+      return this.api.get<ApiRadiologyOrderDto[]>('/radiology/orders').pipe(
+        map((rows) => rows.map(mapApiRadOrderToRadyolojiIstek)),
+        tap((mapped) => {
+          this.radyolojiIstekleri = mapped;
+        })
+      );
+    }
+    return of([...this.radyolojiIstekleri]);
   }
 
   getRadyolojiIstekById(id: string): Observable<RadyolojiIstek | undefined> {
-    const istek = this.radyolojiIstekleri.find(i => i.id === id);
-    return of(istek).pipe(delay(200));
+    if (this.appMode.isServerMode()) {
+      return this.getRadyolojiIstekleri().pipe(map((list) => list.find((i) => i.id === id)));
+    }
+    return of(this.radyolojiIstekleri.find((i) => i.id === id));
   }
 
   radyolojiIstekEkle(istek: Partial<RadyolojiIstek>): Observable<RadyolojiIstek> {
+    if (this.appMode.isServerMode()) {
+      return this.api
+        .post<{ id: string; testAdi: string; durum: string }>('/orders', {
+          hastaId: istek.hastaId,
+          tip: 'Radyoloji',
+          kategori: String(istek.tetkikTuru || 'Radyoloji'),
+          testAdi: istek.tetkikAdi || '',
+          acilDurum: istek.oncelik === RadyolojiOncelik.ACIL,
+          doktorNotu: istek.klinikBilgi || istek.aciklama,
+        })
+        .pipe(
+          map((res) => ({
+            id: res.id,
+            hastaId: istek.hastaId || '',
+            hastaAdi: istek.hastaAdi || '',
+            hastaTcKimlik: istek.hastaTcKimlik || '',
+            doktorId: istek.doktorId || '',
+            doktorAdi: istek.doktorAdi || '',
+            poliklinikAdi: istek.poliklinikAdi || 'Radyoloji',
+            istekTarihi: new Date(),
+            istekSaati: new Date().toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' }),
+            tetkikTuru: istek.tetkikTuru || RadyolojiTetkikTuru.DIREKT_GRAFI,
+            tetkikAdi: res.testAdi,
+            klinikBilgi: istek.klinikBilgi || '',
+            onTani: istek.onTani || '',
+            oncelik: istek.oncelik || RadyolojiOncelik.NORMAL,
+            durum: RadyolojiDurum.ISTEK_VERILDI,
+            maliyet: istek.maliyet || 220,
+            odemeDurum: 'Bekliyor',
+          }))
+        );
+    }
+
     const yeniIstek: RadyolojiIstek = {
-      id: 'RAD' + (this.radyolojiIstekleri.length + 1).toString().padStart(3, '0'),
-      hastaId: istek.hastaId!,
-      hastaAdi: istek.hastaAdi!,
-      hastaTcKimlik: istek.hastaTcKimlik!,
-      doktorId: istek.doktorId!,
-      doktorAdi: istek.doktorAdi!,
-      poliklinikAdi: istek.poliklinikAdi!,
+      id: generateSecureId('rad'),
+      hastaId: istek.hastaId || '',
+      hastaAdi: istek.hastaAdi || '',
+      hastaTcKimlik: istek.hastaTcKimlik || '',
+      doktorId: istek.doktorId || '',
+      doktorAdi: istek.doktorAdi || '',
+      poliklinikAdi: istek.poliklinikAdi || 'Poliklinik',
       istekTarihi: new Date(),
       istekSaati: new Date().toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' }),
-      tetkikTuru: istek.tetkikTuru!,
-      tetkikAdi: istek.tetkikAdi!,
-      klinikBilgi: istek.klinikBilgi!,
-      onTani: istek.onTani!,
+      tetkikTuru: istek.tetkikTuru || RadyolojiTetkikTuru.DIREKT_GRAFI,
+      tetkikAdi: istek.tetkikAdi || '',
+      klinikBilgi: istek.klinikBilgi || '',
+      onTani: istek.onTani || '',
       aciklama: istek.aciklama,
       oncelik: istek.oncelik || RadyolojiOncelik.NORMAL,
       durum: RadyolojiDurum.ISTEK_VERILDI,
-      maliyet: istek.maliyet || 0,
+      maliyet: istek.maliyet || 220,
       odemeYontem: istek.odemeYontem,
-      odemeDurum: istek.odemeDurum || 'Bekliyor'
+      odemeDurum: istek.odemeDurum || 'Bekliyor',
     };
 
-    this.radyolojiIstekleri.push(yeniIstek);
-    return of(yeniIstek).pipe(delay(500));
+    this.radyolojiIstekleri.unshift(yeniIstek);
+    this.persist();
+    return of(yeniIstek);
   }
 
   enqueueFromPoliklinik(istem: {
@@ -257,7 +305,7 @@ export class RadyolojiService {
       (i) =>
         i.hastaId === istem.hastaId &&
         i.tetkikAdi === istem.testAdi &&
-        ((i as any).muayeneId || '') === (istem.muayeneId || '') &&
+        ((i as RadyolojiIstek & { muayeneId?: string }).muayeneId || '') === (istem.muayeneId || '') &&
         i.durum !== RadyolojiDurum.RAPOR_TAMAMLANDI &&
         i.durum !== RadyolojiDurum.TESLIM_EDILDI &&
         i.durum !== RadyolojiDurum.IPTAL
@@ -268,7 +316,7 @@ export class RadyolojiService {
 
     const tetkikTuru = this.mapTetkikTuru(istem.testAdi);
     const yeniIstek: RadyolojiIstek & { muayeneId?: string } = {
-      id: `RAD${(this.radyolojiIstekleri.length + 1).toString().padStart(3, '0')}`,
+      id: generateSecureId('rad'),
       hastaId: istem.hastaId,
       muayeneId: istem.muayeneId,
       hastaAdi: istem.hastaAdi,
@@ -290,6 +338,7 @@ export class RadyolojiService {
     };
 
     this.radyolojiIstekleri.unshift(yeniIstek);
+    this.persist();
     return yeniIstek;
   }
 
@@ -297,9 +346,8 @@ export class RadyolojiService {
     return this.radyolojiIstekleri.filter(
       (i) =>
         i.hastaId === hastaId &&
-        (i.durum === RadyolojiDurum.CEKIM_TAMAMLANDI ||
-          i.durum === RadyolojiDurum.RAPOR_TAMAMLANDI ||
-          i.durum === RadyolojiDurum.TESLIM_EDILDI)
+        i.rapor?.onayDurum === 'Onaylandı' &&
+        (i.durum === RadyolojiDurum.RAPOR_TAMAMLANDI || i.durum === RadyolojiDurum.TESLIM_EDILDI)
     );
   }
 
@@ -312,217 +360,246 @@ export class RadyolojiService {
   }
 
   saveRapor(id: string, raporBilgi: { bulgular: string; sonuc: string; oneriler?: string }): Observable<boolean> {
-    if (this.authService.getCurrentUser() && !this.authService.hasPermission('radyoloji:process')) {
+    if (this.appMode.isServerMode()) {
+      return this.api
+        .post<{ id: string }>(`/radiology/orders/${encodeURIComponent(id)}/report`, {
+          bulgular: raporBilgi.bulgular,
+          sonuc: raporBilgi.sonuc,
+          oneriler: raporBilgi.oneriler || '',
+        })
+        .pipe(map(() => true));
+    }
+
+    if (!this.authService.isAuthenticated() || !this.authService.hasPermission('radyoloji:process')) {
       return of(false);
     }
+    const bulgular = (raporBilgi.bulgular || '').trim();
+    const sonuc = (raporBilgi.sonuc || '').trim();
+    if (!bulgular || !sonuc) {
+      return of(false);
+    }
+
     const istek = this.radyolojiIstekleri.find((i) => i.id === id);
     if (!istek) return of(false);
+    if (istek.rapor?.onayDurum === 'Onaylandı') {
+      return of(false);
+    }
 
-    const activeUser = this.authService.getCurrentUser();
+    const activeUser = this.authService.getCurrentUser()!;
     istek.durum = RadyolojiDurum.RAPOR_YAZILIYOR;
     istek.rapor = {
-      id: `RPR-${Date.now()}`,
+      id: generateSecureId('rpr'),
       istekId: istek.id,
-      raporlayanDoktorId: activeUser?.id || '6',
-      raporlayanDoktor: activeUser?.name || 'Radyoloji Uzmanı',
+      raporlayanDoktorId: activeUser.id,
+      raporlayanDoktor: activeUser.name,
       raporTarihi: new Date(),
-      bulgu: raporBilgi.bulgular,
-      sonuc: raporBilgi.sonuc,
+      bulgu: bulgular,
+      sonuc,
       oneri: raporBilgi.oneriler,
       kritikBulgu: false,
       acilDurum: istek.oncelik !== RadyolojiOncelik.NORMAL,
       onayDurum: 'Taslak',
       teknikBilgi: { cihazBilgi: 'Genel', parametreler: 'Standart', kontrastMadde: false },
     };
+    this.persist();
     return of(true);
   }
 
   onaylaRapor(id: string): Observable<boolean> {
-    if (this.authService.getCurrentUser() && !this.authService.hasPermission('radyoloji:approve')) {
+    if (this.appMode.isServerMode()) {
+      return this.api
+        .post<{ ok: boolean }>(`/radiology/orders/${encodeURIComponent(id)}/approve`, {})
+        .pipe(map(() => true));
+    }
+
+    if (!this.authService.isAuthenticated() || !this.authService.hasPermission('radyoloji:approve')) {
       return of(false);
     }
     const istek = this.radyolojiIstekleri.find((i) => i.id === id);
     if (!istek) return of(false);
 
-    if (istek.rapor) {
-      istek.rapor.onayDurum = 'Onaylandı';
-      istek.rapor.onayTarihi = new Date();
+    // Cannot approve without a written radiology report
+    if (!istek.rapor || !istek.rapor.bulgu?.trim() || !istek.rapor.sonuc?.trim()) {
+      return of(false);
     }
-    return this.istekDurumGuncelle(id, RadyolojiDurum.RAPOR_TAMAMLANDI);
-  }
-
-  istekDurumGuncelle(id: string, durum: RadyolojiDurum): Observable<boolean> {
-    const requiresApproval =
-      durum === RadyolojiDurum.RAPOR_TAMAMLANDI || durum === RadyolojiDurum.TESLIM_EDILDI;
-    if (
-      this.authService.getCurrentUser() &&
-      ((requiresApproval && !this.authService.hasPermission('radyoloji:approve')) ||
-        (!requiresApproval && !this.authService.hasPermission('radyoloji:process')))
-    ) {
+    if (istek.rapor.onayDurum === 'Onaylandı') {
       return of(false);
     }
 
-    const istek = this.radyolojiIstekleri.find(i => i.id === id);
-    if (istek) {
-      istek.durum = durum;
-      if (
-        durum === RadyolojiDurum.CEKIM_TAMAMLANDI ||
-        durum === RadyolojiDurum.RAPOR_TAMAMLANDI ||
-        durum === RadyolojiDurum.TESLIM_EDILDI
-      ) {
-        this.faturalandirmaService.addBillableAction({
-          referenceId: `rad:${istek.id}`,
-          hastaId: istek.hastaId,
-          hastaAdi: istek.hastaAdi,
-          hastaTcKimlik: istek.hastaTcKimlik,
-          hizmetAdi: istek.tetkikAdi,
-          kategori: 'Test',
-          tutar: istek.maliyet || 350,
-        });
-      }
-      return of(true).pipe(delay(300));
-    }
-    return of(false).pipe(delay(300));
+    istek.rapor.onayDurum = 'Onaylandı';
+    istek.rapor.onayTarihi = new Date();
+    istek.durum = RadyolojiDurum.RAPOR_TAMAMLANDI;
+    this.persist();
+
+    this.faturalandirmaService.addBillableAction({
+      referenceId: `rad:${istek.id}`,
+      hastaId: istek.hastaId,
+      hastaAdi: istek.hastaAdi,
+      hastaTcKimlik: istek.hastaTcKimlik,
+      hizmetAdi: istek.tetkikAdi,
+      kategori: 'Test',
+      tutar: istek.maliyet || 350,
+    });
+    return of(true);
   }
 
-  // Personel yönetimi
+  istekDurumGuncelle(id: string, durum: RadyolojiDurum): Observable<boolean> {
+    if (this.appMode.isServerMode()) {
+      return this.api
+        .patch<{ id: string; durum: string }>(`/radiology/orders/${encodeURIComponent(id)}/status`, {
+          durum,
+        })
+        .pipe(map(() => true));
+    }
+
+    const requiresApproval = durum === RadyolojiDurum.RAPOR_TAMAMLANDI || durum === RadyolojiDurum.TESLIM_EDILDI;
+    if (!this.authService.isAuthenticated()) {
+      return of(false);
+    }
+    if (requiresApproval && !this.authService.hasPermission('radyoloji:approve')) {
+      return of(false);
+    }
+    if (!requiresApproval && !this.authService.hasPermission('radyoloji:process')) {
+      return of(false);
+    }
+
+    const istek = this.radyolojiIstekleri.find((i) => i.id === id);
+    if (!istek) return of(false);
+
+    // Enforce controlled state machine and report existence before completion
+    const allowed = ALLOWED_RAD_TRANSITIONS[istek.durum] ?? [];
+    if (!allowed.includes(durum)) {
+      return of(false);
+    }
+    if (durum === RadyolojiDurum.RAPOR_TAMAMLANDI) {
+      if (!istek.rapor || !istek.rapor.bulgu?.trim() || !istek.rapor.sonuc?.trim()) {
+        return of(false);
+      }
+      istek.rapor.onayDurum = 'Onaylandı';
+      istek.rapor.onayTarihi = new Date();
+    }
+
+    istek.durum = durum;
+    this.persist();
+
+    if (durum === RadyolojiDurum.RAPOR_TAMAMLANDI) {
+      this.faturalandirmaService.addBillableAction({
+        referenceId: `rad:${istek.id}`,
+        hastaId: istek.hastaId,
+        hastaAdi: istek.hastaAdi,
+        hastaTcKimlik: istek.hastaTcKimlik,
+        hizmetAdi: istek.tetkikAdi,
+        kategori: 'Test',
+        tutar: istek.maliyet || 350,
+      });
+    }
+    return of(true);
+  }
+
   getPersonel(): Observable<RadyolojiPersonel[]> {
-    return of(this.personel).pipe(delay(300));
+    return of(this.personel);
   }
 
   getRadyologlar(): Observable<RadyolojiPersonel[]> {
-    const radyologlar = this.personel.filter(p => p.unvan.includes('Uzman'));
-    return of(radyologlar).pipe(delay(300));
+    return of(this.personel.filter((p) => p.unvan.includes('Uzman')));
   }
 
   getTeknisyenler(): Observable<RadyolojiPersonel[]> {
-    const teknisyenler = this.personel.filter(p => p.unvan.includes('Teknisyen'));
-    return of(teknisyenler).pipe(delay(300));
+    return of(this.personel.filter((p) => p.unvan.includes('Teknisyen')));
   }
 
-  // Cihaz yönetimi
   getCihazlar(): Observable<RadyolojiCihaz[]> {
-    return of(this.cihazlar).pipe(delay(300));
+    return of(this.cihazlar);
   }
 
   getAktifCihazlar(): Observable<RadyolojiCihaz[]> {
-    const aktifCihazlar = this.cihazlar.filter(c => c.aktif && c.durum === CihazDurum.AKTIF);
-    return of(aktifCihazlar).pipe(delay(300));
+    return of(this.cihazlar.filter((c) => c.aktif && c.durum === CihazDurum.AKTIF));
   }
 
   getCihazByTetkikTuru(tetkikTuru: RadyolojiTetkikTuru): Observable<RadyolojiCihaz[]> {
-    const uygunCihazlar = this.cihazlar.filter(c => 
-      c.tip === tetkikTuru && c.aktif && c.durum === CihazDurum.AKTIF
-    );
-    return of(uygunCihazlar).pipe(delay(300));
+    return of(this.cihazlar.filter((c) => c.tip === tetkikTuru && c.aktif && c.durum === CihazDurum.AKTIF));
   }
 
-  // Randevu yönetimi
   randevuOlustur(randevu: Partial<RadyolojiRandevu>): Observable<RadyolojiRandevu> {
     const yeniRandevu: RadyolojiRandevu = {
-      id: 'RAN' + Date.now().toString(),
-      hastaId: randevu.hastaId!,
-      hastaAdi: randevu.hastaAdi!,
-      tetkikTuru: randevu.tetkikTuru!,
-      tarih: randevu.tarih!,
-      saat: randevu.saat!,
-      cihazId: randevu.cihazId!,
-      teknisyenId: randevu.teknisyenId!,
-      hazirlikTalimati: TETKIK_HAZIRLIK_TALIMATLARI[randevu.tetkikTuru!],
+      id: generateSecureId('rran'),
+      hastaId: randevu.hastaId || '',
+      hastaAdi: randevu.hastaAdi || '',
+      tetkikTuru: randevu.tetkikTuru || RadyolojiTetkikTuru.DIREKT_GRAFI,
+      tarih: randevu.tarih || new Date(),
+      saat: randevu.saat || '09:00',
+      cihazId: randevu.cihazId || 'CIH001',
+      teknisyenId: randevu.teknisyenId || 'TEK001',
+      hazirlikTalimati: TETKIK_HAZIRLIK_TALIMATLARI[randevu.tetkikTuru || RadyolojiTetkikTuru.DIREKT_GRAFI],
       durum: RandevuDurum.BEKLIYOR,
-      notlar: randevu.notlar
+      notlar: randevu.notlar,
     };
-    
-    return of(yeniRandevu).pipe(delay(500));
+    return of(yeniRandevu);
   }
 
-  // Rapor yönetimi
   raporOlustur(rapor: Partial<RadyolojiRapor>): Observable<RadyolojiRapor> {
     const yeniRapor: RadyolojiRapor = {
-      id: 'RPR' + Date.now().toString(),
-      istekId: rapor.istekId!,
+      id: generateSecureId('rpr'),
+      istekId: rapor.istekId || '',
       raporTarihi: new Date(),
-      raporlayanDoktorId: rapor.raporlayanDoktorId!,
-      raporlayanDoktor: rapor.raporlayanDoktor!,
-      bulgu: rapor.bulgu!,
-      sonuc: rapor.sonuc!,
+      raporlayanDoktorId: rapor.raporlayanDoktorId || '',
+      raporlayanDoktor: rapor.raporlayanDoktor || '',
+      bulgu: rapor.bulgu || '',
+      sonuc: rapor.sonuc || '',
       oneri: rapor.oneri,
       kritikBulgu: rapor.kritikBulgu || false,
       acilDurum: rapor.acilDurum || false,
       karsilastirma: rapor.karsilastirma,
       teknikBilgi: rapor.teknikBilgi,
-      onayDurum: 'Taslak'
+      onayDurum: 'Taslak',
     };
-
-    return of(yeniRapor).pipe(delay(500));
+    return of(yeniRapor);
   }
 
-  // Arama ve filtreleme
-  istekAra(kriterler: any): Observable<RadyolojiIstek[]> {
+  istekAra(kriterler: Record<string, any>): Observable<RadyolojiIstek[]> {
     let sonuclar = [...this.radyolojiIstekleri];
-
-    if (kriterler.hastaAdi) {
-      const arama = kriterler.hastaAdi.toLowerCase();
-      sonuclar = sonuclar.filter(i => 
-        i.hastaAdi.toLowerCase().includes(arama) ||
-        i.hastaTcKimlik.includes(arama)
+    if (kriterler['hastaAdi']) {
+      const arama = String(kriterler['hastaAdi']).toLowerCase();
+      sonuclar = sonuclar.filter(
+        (i) => i.hastaAdi.toLowerCase().includes(arama) || i.hastaTcKimlik.includes(arama)
       );
     }
-
-    if (kriterler.tetkikTuru) {
-      sonuclar = sonuclar.filter(i => i.tetkikTuru === kriterler.tetkikTuru);
+    if (kriterler['tetkikTuru']) {
+      sonuclar = sonuclar.filter((i) => i.tetkikTuru === kriterler['tetkikTuru']);
     }
-
-    if (kriterler.durum) {
-      sonuclar = sonuclar.filter(i => i.durum === kriterler.durum);
+    if (kriterler['durum']) {
+      sonuclar = sonuclar.filter((i) => i.durum === kriterler['durum']);
     }
-
-    if (kriterler.tarihBaslangic && kriterler.tarihBitis) {
-      sonuclar = sonuclar.filter(i => 
-        i.istekTarihi >= kriterler.tarihBaslangic && 
-        i.istekTarihi <= kriterler.tarihBitis
-      );
-    }
-
-    return of(sonuclar).pipe(delay(400));
+    return of(sonuclar);
   }
 
-  // İstatistikler
   getIstatistikler(): Observable<RadyolojiIstatistik> {
-    const istatistik: RadyolojiIstatistik = {
-      gunlukTetkikSayisi: this.radyolojiIstekleri.filter(i => 
-        i.istekTarihi.toDateString() === new Date().toDateString()
+    const todayStr = new Date().toDateString();
+    const turMap = new Map<string, number>();
+    for (const i of this.radyolojiIstekleri) {
+      turMap.set(i.tetkikTuru, (turMap.get(i.tetkikTuru) ?? 0) + 1);
+    }
+    return of({
+      gunlukTetkikSayisi: this.radyolojiIstekleri.filter((i) => new Date(i.istekTarihi).toDateString() === todayStr).length,
+      bekleyenIstek: this.radyolojiIstekleri.filter(
+        (i) => i.durum === RadyolojiDurum.ISTEK_VERILDI || i.durum === RadyolojiDurum.RANDEVU_VERILDI
       ).length,
-      bekleyenIstek: this.radyolojiIstekleri.filter(i => 
-        i.durum === RadyolojiDurum.ISTEK_VERILDI || 
-        i.durum === RadyolojiDurum.RANDEVU_VERILDI
+      tamamlananIstek: this.radyolojiIstekleri.filter(
+        (i) => i.durum === RadyolojiDurum.RAPOR_TAMAMLANDI || i.durum === RadyolojiDurum.TESLIM_EDILDI
       ).length,
-      tamamlananIstek: this.radyolojiIstekleri.filter(i => 
-        i.durum === RadyolojiDurum.RAPOR_TAMAMLANDI || 
-        i.durum === RadyolojiDurum.TESLIM_EDILDI
-      ).length,
-      kritikBulgu: 2, // Mock veri
+      kritikBulgu: this.radyolojiIstekleri.filter((i) => i.rapor?.kritikBulgu).length,
       gelirToplami: this.radyolojiIstekleri
-        .filter(i => i.odemeDurum === 'Ödendi')
+        .filter((i) => i.odemeDurum === 'Ödendi')
         .reduce((toplam, i) => toplam + (i.maliyet || 0), 0),
-      cihazKullanimi: [
-        { cihazAdi: 'BT Scanner 1', kullanim: 85, kapasite: 100 },
-        { cihazAdi: 'MR Scanner 1', kullanim: 70, kapasite: 100 },
-        { cihazAdi: 'Röntgen Cihazı 1', kullanim: 95, kapasite: 100 },
-        { cihazAdi: 'Ultrason Cihazı 1', kullanim: 60, kapasite: 100 }
-      ],
-      populerTetkikler: [
-        { tetkikAdi: 'Direkt Grafi', sayi: 45 },
-        { tetkikAdi: 'BT', sayi: 32 },
-        { tetkikAdi: 'Ultrason', sayi: 28 },
-        { tetkikAdi: 'MR', sayi: 18 }
-      ]
-    };
-
-    return of(istatistik).pipe(delay(400));
+      cihazKullanimi: this.cihazlar.map((c) => ({
+        cihazAdi: c.ad,
+        kullanim: this.radyolojiIstekleri.filter((i) => i.tetkikTuru === c.tip).length,
+        kapasite: 20,
+      })),
+      populerTetkikler: Array.from(turMap.entries()).map(([tetkikAdi, sayi]) => ({ tetkikAdi, sayi })),
+    });
   }
 
-  // Hazırlık talimatları
   getHazirlikTalimati(tetkikTuru: RadyolojiTetkikTuru): string {
     return TETKIK_HAZIRLIK_TALIMATLARI[tetkikTuru];
   }

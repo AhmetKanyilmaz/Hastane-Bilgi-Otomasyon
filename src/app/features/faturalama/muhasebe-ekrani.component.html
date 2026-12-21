@@ -1,0 +1,438 @@
+<div class="muhasebe-ekrani-container">
+      <div class="header-section">
+        <h1 class="page-title">
+          <mat-icon>account_balance</mat-icon>
+          Mali İşler - Muhasebe Ekranı
+        </h1>
+        <p class="page-subtitle">Faturalandırma, tahsilat ve SGK işlemlerini buradan yönetebilirsiniz</p>
+      </div>
+
+      <!-- Mali Özet Kartları -->
+      <div class="mali-ozet-section">
+        <mat-grid-list cols="4" rowHeight="120px" gutterSize="16px">
+          <mat-grid-tile>
+            <mat-card class="ozet-card">
+              <mat-card-content>
+                <div class="ozet-icon">
+                  <mat-icon class="icon-primary">trending_up</mat-icon>
+                </div>
+                <div class="ozet-info">
+                  <div class="ozet-number">₺{{ maliRapor?.gunlukGelir | number:'1.2-2' }}</div>
+                  <div class="ozet-label">Günlük Gelir</div>
+                </div>
+              </mat-card-content>
+            </mat-card>
+          </mat-grid-tile>
+
+          <mat-grid-tile>
+            <mat-card class="ozet-card">
+              <mat-card-content>
+                <div class="ozet-icon">
+                  <mat-icon class="icon-success">receipt</mat-icon>
+                </div>
+                <div class="ozet-info">
+                  <div class="ozet-number">{{ maliRapor?.toplamFatura }}</div>
+                  <div class="ozet-label">Toplam Fatura</div>
+                </div>
+              </mat-card-content>
+            </mat-card>
+          </mat-grid-tile>
+
+          <mat-grid-tile>
+            <mat-card class="ozet-card">
+              <mat-card-content>
+                <div class="ozet-icon">
+                  <mat-icon class="icon-warning">schedule</mat-icon>
+                </div>
+                <div class="ozet-info">
+                  <div class="ozet-number">{{ maliRapor?.bekleyenFatura }}</div>
+                  <div class="ozet-label">Bekleyen Fatura</div>
+                </div>
+              </mat-card-content>
+            </mat-card>
+          </mat-grid-tile>
+
+          <mat-grid-tile>
+            <mat-card class="ozet-card">
+              <mat-card-content>
+                <div class="ozet-icon">
+                  <mat-icon class="icon-accent">policy</mat-icon>
+                </div>
+                <div class="ozet-info">
+                  <div class="ozet-number">₺{{ maliRapor?.sgkGelir | number:'1.2-2' }}</div>
+                  <div class="ozet-label">SGK Gelir</div>
+                </div>
+              </mat-card-content>
+            </mat-card>
+          </mat-grid-tile>
+        </mat-grid-list>
+      </div>
+
+      <div class="main-content">
+        <mat-tab-group class="main-tabs">
+          
+          <!-- Fatura Yönetimi Tab -->
+          <mat-tab label="Fatura Yönetimi">
+            <div class="tab-content">
+              <div class="fatura-controls">
+                <mat-form-field appearance="outline">
+                  <mat-label>Durum Filtresi</mat-label>
+                  <mat-select [(value)]="selectedFaturaDurum" (selectionChange)="filterFaturalar()">
+                    <mat-option value="">Tümü</mat-option>
+                    <mat-option value="Bekliyor">Bekliyor</mat-option>
+                    <mat-option value="Ödendi">Ödendi</mat-option>
+                    <mat-option value="Kısmen Ödendi">Kısmen Ödendi</mat-option>
+                  </mat-select>
+                </mat-form-field>
+
+                <button mat-raised-button color="primary" (click)="yeniFatura()">
+                  <mat-icon>add</mat-icon>
+                  {{ yeniFaturaAcik ? 'Formu Kapat' : 'Yeni Fatura' }}
+                </button>
+              </div>
+
+              <mat-card *ngIf="yeniFaturaAcik" class="fatura-item" style="margin-bottom: 16px;">
+                <mat-card-header>
+                  <mat-card-title>Yeni Fatura Oluştur</mat-card-title>
+                </mat-card-header>
+                <mat-card-content>
+                  <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; align-items: center;">
+                    <mat-form-field appearance="outline">
+                      <mat-label>Hasta</mat-label>
+                      <mat-select [(ngModel)]="yeniFaturaForm.hastaId">
+                        <mat-option *ngFor="let h of hastalar" [value]="h.id">{{ h.ad }} {{ h.soyad }}</mat-option>
+                      </mat-select>
+                    </mat-form-field>
+                    <mat-form-field appearance="outline">
+                      <mat-label>Hizmet</mat-label>
+                      <mat-select [(ngModel)]="yeniFaturaForm.hizmetKod">
+                        <mat-option *ngFor="let s of hizmetKatalogu" [value]="s.kod">{{ s.ad }} (₺{{ s.fiyat | number:'1.2-2' }})</mat-option>
+                      </mat-select>
+                    </mat-form-field>
+                    <mat-form-field appearance="outline">
+                      <mat-label>Miktar</mat-label>
+                      <input matInput type="number" min="1" [(ngModel)]="yeniFaturaForm.miktar" />
+                    </mat-form-field>
+                    <mat-form-field appearance="outline">
+                      <mat-label>Sigorta Tipi</mat-label>
+                      <mat-select [(ngModel)]="yeniFaturaForm.sigortaTip">
+                        <mat-option value="SGK">SGK</mat-option>
+                        <mat-option value="Özel">Özel</mat-option>
+                        <mat-option value="Yok">Yok</mat-option>
+                      </mat-select>
+                    </mat-form-field>
+                  </div>
+                  <div style="display: flex; gap: 8px; margin-top: 8px;">
+                    <button mat-raised-button color="primary" [disabled]="yeniFaturaYukleniyor" (click)="kaydetYeniFatura()">
+                      Faturayı Oluştur
+                    </button>
+                    <button mat-stroked-button type="button" (click)="yeniFaturaAcik = false">Vazgeç</button>
+                  </div>
+                </mat-card-content>
+              </mat-card>
+
+              <div class="fatura-list">
+                <mat-card *ngFor="let fatura of filteredFaturalar" class="fatura-item">
+                  <mat-card-header>
+                    <div class="fatura-header">
+                      <div class="fatura-info">
+                        <h3>{{ fatura.faturaNo }}</h3>
+                        <p>{{ fatura.hasta.ad }} {{ fatura.hasta.soyad }}</p>
+                        <p class="fatura-tarih">{{ fatura.tarih | date:'dd.MM.yyyy HH:mm' }}</p>
+                      </div>
+                      
+                      <div class="fatura-tutar">
+                        <div class="toplam-tutar">₺{{ fatura.toplamTutar | number:'1.2-2' }}</div>
+                        <div class="kalan-tutar" *ngIf="fatura.kalanTutar > 0">
+                          Kalan: ₺{{ fatura.kalanTutar | number:'1.2-2' }}
+                        </div>
+                      </div>
+                      
+                      <div class="fatura-durum">
+                        <mat-chip [ngClass]="getFaturaDurumClass(fatura.durum)">
+                          {{ fatura.durum }}
+                        </mat-chip>
+                      </div>
+                    </div>
+                  </mat-card-header>
+
+                  <mat-card-content>
+                    <div class="fatura-detay">
+                      <div class="hizmet-listesi">
+                        <div *ngFor="let item of fatura.items" class="hizmet-item">
+                          <span class="hizmet-ad">{{ item.ad }}</span>
+                          <span class="hizmet-tutar">₺{{ item.toplam | number:'1.2-2' }}</span>
+                        </div>
+                      </div>
+
+                      <div class="sigorta-bilgi">
+                        <mat-chip class="sigorta-chip">
+                          {{ fatura.sigorta.tip }} ({{ fatura.sigorta.orani }}%)
+                        </mat-chip>
+                        <span class="sigorta-tutar">₺{{ fatura.sigorta.tutari | number:'1.2-2' }}</span>
+                      </div>
+                    </div>
+                  </mat-card-content>
+
+                  <mat-card-actions>
+                    <button mat-button (click)="faturaDetay(fatura)">
+                      <mat-icon>visibility</mat-icon>
+                      Detay
+                    </button>
+                    
+                    <button mat-button color="primary" (click)="odemeAl(fatura)" 
+                            [disabled]="fatura.durum === 'Ödendi'">
+                      <mat-icon>payment</mat-icon>
+                      Ödeme Al
+                    </button>
+                    
+                    <button mat-button color="accent" (click)="sgkBildir(fatura)"
+                            [disabled]="fatura.sigorta.tip !== 'SGK'">
+                      <mat-icon>send</mat-icon>
+                      SGK Bildir
+                    </button>
+                  </mat-card-actions>
+                </mat-card>
+              </div>
+            </div>
+          </mat-tab>
+
+          <!-- Tahsilat Tab -->
+          <mat-tab label="Tahsilat">
+            <div class="tab-content">
+              <div class="tahsilat-section">
+                <mat-card class="odeme-form-card">
+                  <mat-card-header>
+                    <mat-card-title>Ödeme Al</mat-card-title>
+                  </mat-card-header>
+                  
+                  <mat-card-content>
+                    <form #odemeForm="ngForm" (ngSubmit)="processOdeme()">
+                      <div class="form-row">
+                        <mat-form-field appearance="outline" class="full-width">
+                          <mat-label>Fatura Seç</mat-label>
+                          <mat-select [(ngModel)]="selectedOdemeFatura" name="fatura" required>
+                            <mat-option *ngFor="let fatura of bekleyenFaturalar" [value]="fatura">
+                              {{ fatura.faturaNo }} - {{ fatura.hasta.ad }} {{ fatura.hasta.soyad }} 
+                              (₺{{ fatura.kalanTutar | number:'1.2-2' }})
+                            </mat-option>
+                          </mat-select>
+                        </mat-form-field>
+                      </div>
+
+                      <div class="form-row" *ngIf="selectedOdemeFatura">
+                        <div class="fatura-ozet">
+                          <p><strong>Toplam Tutar:</strong> ₺{{ selectedOdemeFatura.toplamTutar | number:'1.2-2' }}</p>
+                          <p><strong>Ödenen:</strong> ₺{{ selectedOdemeFatura.odenentTutar | number:'1.2-2' }}</p>
+                          <p><strong>Kalan:</strong> ₺{{ selectedOdemeFatura.kalanTutar | number:'1.2-2' }}</p>
+                        </div>
+                      </div>
+
+                      <div class="form-row">
+                        <mat-form-field appearance="outline">
+                          <mat-label>Ödeme Tutarı</mat-label>
+                          <input matInput type="number" [(ngModel)]="odemeTutari" name="tutar" 
+                                 [max]="selectedOdemeFatura?.kalanTutar || 0" min="0" required>
+                          <span matTextSuffix>₺</span>
+                        </mat-form-field>
+
+                        <mat-form-field appearance="outline">
+                          <mat-label>Ödeme Tipi</mat-label>
+                          <mat-select [(ngModel)]="odemeTipi" name="tip" required>
+                            <mat-option value="Nakit">Nakit</mat-option>
+                            <mat-option value="Kredi Kartı">Kredi Kartı</mat-option>
+                            <mat-option value="Banka Transferi">Banka Transferi</mat-option>
+                            <mat-option value="Sigorta">Sigorta</mat-option>
+                          </mat-select>
+                        </mat-form-field>
+                      </div>
+
+                      <div class="form-actions">
+                        <button mat-raised-button color="primary" type="submit" 
+                                [disabled]="!selectedOdemeFatura || !odemeTutari || !odemeTipi">
+                          <mat-icon>payment</mat-icon>
+                          Ödemeyi Kaydet
+                        </button>
+                      </div>
+                    </form>
+                  </mat-card-content>
+                </mat-card>
+
+                <mat-card class="gunluk-tahsilat">
+                  <mat-card-header>
+                    <mat-card-title>Günlük Tahsilat Özeti</mat-card-title>
+                  </mat-card-header>
+                  
+                  <mat-card-content>
+                    <div class="tahsilat-ozet">
+                      <div class="ozet-item">
+                        <span class="ozet-label">Toplam Tahsilat:</span>
+                        <span class="ozet-deger">₺{{ maliRapor?.gunlukGelir | number:'1.2-2' }}</span>
+                      </div>
+                      <div class="ozet-item">
+                        <span class="ozet-label">Nakit Ödeme:</span>
+                        <span class="ozet-deger">₺{{ maliRapor?.nakitGelir | number:'1.2-2' }}</span>
+                      </div>
+                      <div class="ozet-item">
+                        <span class="ozet-label">SGK Ödemeler:</span>
+                        <span class="ozet-deger">₺{{ maliRapor?.sgkGelir | number:'1.2-2' }}</span>
+                      </div>
+                      <div class="ozet-item">
+                        <span class="ozet-label">Özel Sigorta:</span>
+                        <span class="ozet-deger">₺{{ maliRapor?.ozelSigortaGelir | number:'1.2-2' }}</span>
+                      </div>
+                    </div>
+                  </mat-card-content>
+                </mat-card>
+              </div>
+            </div>
+          </mat-tab>
+
+          <!-- SGK İşlemleri Tab -->
+          <mat-tab label="SGK İşlemleri">
+            <div class="tab-content">
+              <div class="sgk-section">
+                <mat-card class="sgk-bildirim-card">
+                  <mat-card-header>
+                    <mat-card-title>SGK Bildirimleri</mat-card-title>
+                  </mat-card-header>
+                  
+                  <mat-card-content>
+                    <div class="sgk-list">
+                      <div *ngFor="let bildirim of sgkBildirimleri" class="sgk-item">
+                        <div class="bildirim-info">
+                          <div class="bildirim-id">{{ bildirim.id }}</div>
+                          <div class="bildirim-tarih">{{ bildirim.bildirimTarihi | date:'dd.MM.yyyy HH:mm' }}</div>
+                          <div class="bildirim-aciklama">{{ bildirim.aciklama }}</div>
+                        </div>
+                        
+                        <div class="bildirim-tutar">
+                          ₺{{ bildirim.tutari | number:'1.2-2' }}
+                        </div>
+                        
+                        <div class="bildirim-durum">
+                          <mat-chip [ngClass]="getSGKDurumClass(bildirim.durum)">
+                            {{ bildirim.durum }}
+                          </mat-chip>
+                        </div>
+                      </div>
+                    </div>
+                  </mat-card-content>
+                </mat-card>
+
+                <mat-card class="sgk-ozet">
+                  <mat-card-header>
+                    <mat-card-title>SGK Özeti</mat-card-title>
+                  </mat-card-header>
+                  
+                  <mat-card-content>
+                    <div class="sgk-istatistik">
+                      <div class="istatistik-item">
+                        <mat-icon>schedule</mat-icon>
+                        <div class="item-info">
+                          <div class="item-sayi">{{ getBekleyenSGKSayisi() }}</div>
+                          <div class="item-label">Bekleyen Bildirim</div>
+                        </div>
+                      </div>
+                      
+                      <div class="istatistik-item">
+                        <mat-icon>check_circle</mat-icon>
+                        <div class="item-info">
+                          <div class="item-sayi">{{ getOnaymananSGKSayisi() }}</div>
+                          <div class="item-label">Onaylanan</div>
+                        </div>
+                      </div>
+                      
+                      <div class="istatistik-item">
+                        <mat-icon>monetization_on</mat-icon>
+                        <div class="item-info">
+                          <div class="item-sayi">₺{{ getToplSGKTutar() | number:'1.2-2' }}</div>
+                          <div class="item-label">Toplam SGK Tutar</div>
+                        </div>
+                      </div>
+                    </div>
+                  </mat-card-content>
+                </mat-card>
+              </div>
+            </div>
+          </mat-tab>
+
+          <!-- Raporlar Tab -->
+          <mat-tab label="Mali Raporlar">
+            <div class="tab-content">
+              <div class="rapor-section">
+                <mat-card class="rapor-card">
+                  <mat-card-header>
+                    <mat-card-title>Günlük Mali Rapor</mat-card-title>
+                    <mat-card-subtitle>{{ maliRapor?.tarih | date:'dd.MM.yyyy' }}</mat-card-subtitle>
+                  </mat-card-header>
+                  
+                  <mat-card-content>
+                    <div class="rapor-detay">
+                      <div class="rapor-grid">
+                        <div class="rapor-item">
+                          <div class="rapor-baslik">Gelir Analizi</div>
+                          <div class="rapor-veri">
+                            <div class="veri-satir">
+                              <span>Toplam Günlük Gelir:</span>
+                              <span class="veri-deger">₺{{ maliRapor?.gunlukGelir | number:'1.2-2' }}</span>
+                            </div>
+                            <div class="veri-satir">
+                              <span>SGK Gelir:</span>
+                              <span class="veri-deger">₺{{ maliRapor?.sgkGelir | number:'1.2-2' }}</span>
+                            </div>
+                            <div class="veri-satir">
+                              <span>Özel Sigorta Gelir:</span>
+                              <span class="veri-deger">₺{{ maliRapor?.ozelSigortaGelir | number:'1.2-2' }}</span>
+                            </div>
+                            <div class="veri-satir">
+                              <span>Nakit Gelir:</span>
+                              <span class="veri-deger">₺{{ maliRapor?.nakitGelir | number:'1.2-2' }}</span>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div class="rapor-item">
+                          <div class="rapor-baslik">Fatura İstatistikleri</div>
+                          <div class="rapor-veri">
+                            <div class="veri-satir">
+                              <span>Toplam Fatura:</span>
+                              <span class="veri-deger">{{ maliRapor?.toplamFatura }}</span>
+                            </div>
+                            <div class="veri-satir">
+                              <span>Ödenen Fatura:</span>
+                              <span class="veri-deger">{{ maliRapor?.odenenFatura }}</span>
+                            </div>
+                            <div class="veri-satir">
+                              <span>Bekleyen Fatura:</span>
+                              <span class="veri-deger">{{ maliRapor?.bekleyenFatura }}</span>
+                            </div>
+                            <div class="veri-satir">
+                              <span>Ödeme Oranı:</span>
+                              <span class="veri-deger">{{ getOdemeOrani() }}%</span>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </mat-card-content>
+
+                  <mat-card-actions>
+                    <button mat-button color="primary">
+                      <mat-icon>print</mat-icon>
+                      Raporu Yazdır
+                    </button>
+                    
+                    <button mat-button color="accent">
+                      <mat-icon>file_download</mat-icon>
+                      Excel İndir
+                    </button>
+                  </mat-card-actions>
+                </mat-card>
+              </div>
+            </div>
+          </mat-tab>
+
+        </mat-tab-group>
+      </div>
+    </div>

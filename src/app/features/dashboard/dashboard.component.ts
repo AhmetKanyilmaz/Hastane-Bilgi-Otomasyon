@@ -1,4 +1,4 @@
-import { Component, OnInit, inject, computed } from '@angular/core';
+import { Component, OnInit, inject, computed, ChangeDetectorRef } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { MatCardModule } from '@angular/material/card';
@@ -14,6 +14,8 @@ import { MatTabsModule } from '@angular/material/tabs';
 import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
 import { RouterModule } from '@angular/router';
 import { AuthService } from '../../services/auth.service';
+import { AppModeService } from '../../core/runtime/app-mode.service';
+import { validateServerPassword } from '../../core/auth/password-policy';
 import {
   ALL_PERMISSIONS,
   Permission,
@@ -51,8 +53,10 @@ import {
 })
 export class DashboardComponent implements OnInit {
   public readonly authService = inject(AuthService);
+  public readonly appMode = inject(AppModeService);
   private readonly dashboardService = inject(DashboardService);
   private readonly snackBar = inject(MatSnackBar);
+  private readonly cdr = inject(ChangeDetectorRef);
 
   tarih = new Date();
   allPermissions = ALL_PERMISSIONS;
@@ -68,6 +72,8 @@ export class DashboardComponent implements OnInit {
   userForm = {
     name: '',
     email: '',
+    password: '',
+    confirmPassword: '',
     department: '',
     role: 'doktor' as UserRole,
     roles: [] as UserRole[],
@@ -141,9 +147,34 @@ export class DashboardComponent implements OnInit {
   }
 
   ngOnInit(): void {
-    this.dashboardService.getIstatistikler().subscribe((stats) => (this.istatistikler = stats));
-    this.dashboardService.getSonAktiviteler().subscribe((acts) => (this.sonAktiviteler = acts));
-    this.dashboardService.getBolumPerformansi().subscribe((perf) => (this.bolumPerformansi = perf));
+    this.dashboardService.getIstatistikler().subscribe({
+      next: (stats) => {
+        this.istatistikler = stats;
+        this.cdr.markForCheck();
+      },
+      error: (err: Error) => this.snackBar.open(err.message || 'Dashboard verileri yüklenemedi.', 'Tamam', { duration: 4000 }),
+    });
+    this.dashboardService.getSonAktiviteler().subscribe({
+      next: (acts) => {
+        this.sonAktiviteler = acts;
+        this.cdr.markForCheck();
+      },
+      error: () => {
+        // Activity feed error already surfaced if server unreachable
+      },
+    });
+    this.dashboardService.getBolumPerformansi().subscribe({
+      next: (perf) => {
+        this.bolumPerformansi = perf;
+        this.cdr.markForCheck();
+      },
+      error: () => {
+        // Department performance error surfaced via primary status banner
+      },
+    });
+    if (this.isAdmin && this.appMode.isServerMode()) {
+      this.authService.refreshAdminData();
+    }
   }
 
   // --- User CRUD ---
@@ -153,6 +184,8 @@ export class DashboardComponent implements OnInit {
     this.userForm = {
       name: user.name,
       email: user.email || '',
+      password: '',
+      confirmPassword: '',
       department: user.department || '',
       role: user.role,
       roles: [...(user.roles ?? [])],
@@ -165,6 +198,8 @@ export class DashboardComponent implements OnInit {
     this.userForm = {
       name: '',
       email: '',
+      password: '',
+      confirmPassword: '',
       department: '',
       role: 'doktor',
       roles: [],
@@ -173,6 +208,83 @@ export class DashboardComponent implements OnInit {
   }
 
   saveUser(): void {
+    if (this.appMode.isServerMode()) {
+      if (!this.editingUserId) {
+        const pwErr = validateServerPassword(this.userForm.password, this.userForm.confirmPassword);
+        if (pwErr) {
+          this.snackBar.open(pwErr, 'Tamam', { duration: 4000 });
+          return;
+        }
+        this.authService
+          .createUserServer({
+            name: this.userForm.name,
+            email: this.userForm.email,
+            password: this.userForm.password,
+            department: this.userForm.department,
+            role: this.userForm.role,
+            roles: this.userForm.roles,
+            aktif: this.userForm.aktif,
+          })
+          .subscribe({
+            next: () => {
+              this.snackBar.open('Yeni kullanıcı eklendi.', 'Tamam', { duration: 3000 });
+              this.resetUserForm();
+              this.cdr.markForCheck();
+            },
+            error: (err: Error) => {
+              this.snackBar.open(err.message || 'Kullanıcı kaydedilemedi.', 'Tamam', { duration: 4000 });
+            },
+          });
+        return;
+      }
+
+      if (this.userForm.password || this.userForm.confirmPassword) {
+        const pwErr = validateServerPassword(this.userForm.password, this.userForm.confirmPassword);
+        if (pwErr) {
+          this.snackBar.open(pwErr, 'Tamam', { duration: 4000 });
+          return;
+        }
+      }
+
+      const editingId = this.editingUserId;
+      const newPassword = this.userForm.password;
+      this.authService
+        .updateUserServer(editingId, {
+          name: this.userForm.name,
+          email: this.userForm.email,
+          department: this.userForm.department,
+          role: this.userForm.role,
+          roles: this.userForm.roles,
+          aktif: this.userForm.aktif,
+        })
+        .subscribe({
+          next: () => {
+            if (newPassword) {
+              this.authService.resetUserPasswordServer(editingId, newPassword).subscribe({
+                next: () => {
+                  this.snackBar.open('Kullanıcı ve parolası güncellendi (aktif oturumlar sıfırlandı).', 'Tamam', {
+                    duration: 3500,
+                  });
+                  this.resetUserForm();
+                  this.cdr.markForCheck();
+                },
+                error: (err: Error) => {
+                  this.snackBar.open(err.message || 'Parola sıfırlanamadı.', 'Tamam', { duration: 4000 });
+                },
+              });
+            } else {
+              this.snackBar.open('Kullanıcı güncellendi.', 'Tamam', { duration: 3000 });
+              this.resetUserForm();
+              this.cdr.markForCheck();
+            }
+          },
+          error: (err: Error) => {
+            this.snackBar.open(err.message || 'Kullanıcı kaydedilemedi.', 'Tamam', { duration: 4000 });
+          },
+        });
+      return;
+    }
+
     const result = this.editingUserId
       ? this.authService.updateUser(this.editingUserId, this.userForm)
       : this.authService.createUser(this.userForm);
@@ -191,6 +303,18 @@ export class DashboardComponent implements OnInit {
   }
 
   toggleUserStatus(user: User): void {
+    if (this.appMode.isServerMode()) {
+      this.authService.updateUserServer(user.id, { aktif: user.aktif === false }).subscribe({
+        next: () => {
+          this.snackBar.open(`${user.name} hesap durumu güncellendi.`, 'Tamam', { duration: 2500 });
+        },
+        error: (err: Error) => {
+          this.snackBar.open(err.message || 'İşlem engellendi.', 'Tamam', { duration: 4000 });
+        },
+      });
+      return;
+    }
+
     const result = this.authService.toggleUserActive(user.id);
     if (!result.ok) {
       this.snackBar.open(result.error || 'İşlem engellendi.', 'Tamam', { duration: 4000 });
@@ -232,6 +356,30 @@ export class DashboardComponent implements OnInit {
   }
 
   saveRole(): void {
+    if (this.appMode.isServerMode()) {
+      const obs = this.editingRoleId
+        ? this.authService.updateRoleServer(this.editingRoleId, {
+            label: this.roleForm.label,
+            defaultRoute: this.roleForm.defaultRoute,
+            permissions: this.roleForm.permissions,
+          })
+        : this.authService.createRoleServer(this.roleForm);
+      obs.subscribe({
+        next: () => {
+          this.snackBar.open(
+            this.editingRoleId ? 'Rol ve izinler güncellendi.' : 'Yeni rol oluşturuldu.',
+            'Tamam',
+            { duration: 3000 }
+          );
+          this.resetRoleForm();
+        },
+        error: (err: Error) => {
+          this.snackBar.open(err.message || 'Rol kaydedilemedi.', 'Tamam', { duration: 4000 });
+        },
+      });
+      return;
+    }
+
     const result = this.editingRoleId
       ? this.authService.updateRole(this.editingRoleId, {
           label: this.roleForm.label,

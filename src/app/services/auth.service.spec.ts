@@ -8,7 +8,7 @@ describe('AuthService', () => {
   let router: Router;
 
   beforeEach(() => {
-    localStorage.removeItem('currentUser');
+    localStorage.clear();
     TestBed.configureTestingModule({
       providers: [provideZonelessChangeDetection(), provideRouter([])],
     });
@@ -17,7 +17,7 @@ describe('AuthService', () => {
   });
 
   afterEach(() => {
-    localStorage.removeItem('currentUser');
+    localStorage.clear();
   });
 
   it('should start unauthenticated when storage is empty', () => {
@@ -25,13 +25,13 @@ describe('AuthService', () => {
     expect(service.currentUser()).toBeNull();
   });
 
-  it('should authenticate valid demo user and persist to localStorage', (done) => {
+  it('should authenticate valid demo user and persist to isolated demo storage', (done) => {
     service.login({ email: 'mehmet.demir@hastane.com', password: '123456' }).subscribe({
       next: (res) => {
         expect(res.user.role).toBe('mali_personel');
         expect(service.isAuthenticated()).toBeTrue();
         expect(service.currentUser()?.email).toBe('mehmet.demir@hastane.com');
-        expect(localStorage.getItem('currentUser')).toContain('mehmet.demir@hastane.com');
+        expect(localStorage.getItem('hbys_demo_v1:auth_current_user_id')).toContain('3');
         done();
       },
       error: done.fail,

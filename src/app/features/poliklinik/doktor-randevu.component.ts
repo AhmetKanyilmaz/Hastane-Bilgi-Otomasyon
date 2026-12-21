@@ -1,4 +1,4 @@
-import { Component, OnInit } from '@angular/core';
+import { Component, OnInit, ChangeDetectorRef } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { ReactiveFormsModule, FormBuilder, FormGroup, Validators } from '@angular/forms';
 import { MatTabsModule } from '@angular/material/tabs';
@@ -20,6 +20,7 @@ import { MatDividerModule } from '@angular/material/divider';
 import { MatGridListModule } from '@angular/material/grid-list';
 
 import { PoliklinikService } from '../../services/poliklinik.service';
+import { HastaService } from '../hasta/hasta.service';
 import { Poliklinik, Doktor, PoliklinikKategori, RandevuSlot, YeniRandevu, RandevuOncelik } from '../../models/poliklinik.model';
 import { Hasta } from '../../models/hasta.model';
 
@@ -81,7 +82,9 @@ export class DoktorRandevuComponent implements OnInit {
   constructor(
     private fb: FormBuilder,
     private poliklinikService: PoliklinikService,
-    private dialog: MatDialog
+    private hastaService: HastaService,
+    private dialog: MatDialog,
+    private cdr: ChangeDetectorRef
   ) {
     this.createForms();
   }
@@ -122,32 +125,11 @@ export class DoktorRandevuComponent implements OnInit {
       this.filtreliDoktorlar = doktorlar;
     });
 
-    // Mock hasta verileri
-    this.hastalar = [
-      { 
-        id: '1', ad: 'Ali', soyad: 'Yılmaz', tcKimlik: '12345678901', 
-        telefon: '0532 111 1111', email: 'ali.yilmaz@email.com', 
-        dogumTarihi: new Date('1990-01-01'), cinsiyet: 'Erkek', 
-        adres: 'İstanbul', sigorta: { tip: 'SGK', sirketAdi: 'SGK' }, 
-        aktif: true, kayitTarihi: new Date()
-      },
-      { 
-        id: '2', ad: 'Ayşe', soyad: 'Kaya', tcKimlik: '12345678902', 
-        telefon: '0532 111 1112', email: 'ayse.kaya@email.com', 
-        dogumTarihi: new Date('1985-05-15'), cinsiyet: 'Kadın', 
-        adres: 'Ankara', sigorta: { tip: 'Özel', sirketAdi: 'Axa Sigorta' }, 
-        aktif: true, kayitTarihi: new Date()
-      },
-      { 
-        id: '3', ad: 'Mehmet', soyad: 'Öz', tcKimlik: '12345678903', 
-        telefon: '0532 111 1113', email: 'mehmet.oz@email.com', 
-        dogumTarihi: new Date('1975-09-20'), cinsiyet: 'Erkek', 
-        adres: 'İzmir', sigorta: { tip: 'SGK', sirketAdi: 'SGK' }, 
-        aktif: true, kayitTarihi: new Date()
-      }
-    ];
-    
-    this.yukleniyor = false;
+    this.hastaService.getTumHastalar().subscribe((hastalar) => {
+      this.hastalar = hastalar.filter((h) => h.aktif !== false);
+      this.yukleniyor = false;
+      this.cdr.markForCheck();
+    });
   }
 
   doktorAra() {
@@ -245,17 +227,19 @@ export class DoktorRandevuComponent implements OnInit {
       oncelik: formValue.oncelik
     };
 
-    this.poliklinikService.randevuAl(yeniRandevu).subscribe(success => {
-      this.yukleniyor = false;
-      if (success) {
-        console.log('Randevu başarıyla alındı!');
-        this.randevuForm.reset();
-        this.randevuForm.patchValue({ oncelik: RandevuOncelik.NORMAL });
-        this.seciliSlot = null;
-        this.randevuSlotlari = [];
-      } else {
-        console.log('Randevu alınırken hata oluştu');
-      }
+    this.poliklinikService.randevuAl(yeniRandevu).subscribe({
+      next: (success) => {
+        this.yukleniyor = false;
+        if (success) {
+          this.randevuForm.reset();
+          this.randevuForm.patchValue({ oncelik: RandevuOncelik.NORMAL });
+          this.seciliSlot = null;
+          this.randevuSlotlari = [];
+        }
+      },
+      error: () => {
+        this.yukleniyor = false;
+      },
     });
   }
 

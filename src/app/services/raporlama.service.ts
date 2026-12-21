@@ -1,5 +1,5 @@
 import { Injectable, inject } from '@angular/core';
-import { Observable, forkJoin, map } from 'rxjs';
+import { Observable, forkJoin, map, of } from 'rxjs';
 import { AuthService } from './auth.service';
 import { HastaService } from '../features/hasta/hasta.service';
 import { RandevuService } from '../features/poliklinik/randevu.service';
@@ -163,51 +163,64 @@ export class RaporlamaService {
     return domains.filter((d) => this.canViewDomain(d));
   }
 
+  /**
+   * Fetches ONLY authorized module sources (never loads unauthorized raw records)
+   * and scopes availableDepartments strictly to authorized domains.
+   */
   getSnapshot(filter: RaporFilter = {}): Observable<RaporSnapshot> {
     const authorizedDomains = this.getAuthorizedDomains();
+    const canKlinik = authorizedDomains.includes('klinik');
+    const canMali = authorizedDomains.includes('mali');
+    const canIk = authorizedDomains.includes('ik');
+    const canStok = authorizedDomains.includes('stok');
 
     return forkJoin({
-      hastalar: this.hastaService.getTumHastalar(),
-      randevular: this.randevuService.getRandevular(),
-      labIslemleri: this.labService.getTumIslemler(),
-      radyolojiIstekleri: this.radyolojiService.getRadyolojiIstekleri(),
-      faturalar: this.faturaService.getFaturalar(),
-      personeller: this.ikService.getPersoneller(),
-      vardiyalar: this.ikService.getVardiyaPlanlari(),
-      stokKalemleri: this.stokService.getStokKalemleri(),
-      stokHareketleri: this.stokService.getStokHareketleri(),
+      hastalar: canKlinik ? this.hastaService.getTumHastalar() : of([] as Hasta[]),
+      randevular: canKlinik ? this.randevuService.getRandevular() : of([] as Randevu[]),
+      labIslemleri: canKlinik ? this.labService.getTumIslemler() : of([] as LabIslem[]),
+      radyolojiIstekleri: canKlinik ? this.radyolojiService.getRadyolojiIstekleri() : of([] as RadyolojiIstek[]),
+      faturalar: canMali ? this.faturaService.getFaturalar() : of([] as Fatura[]),
+      personeller: canIk ? this.ikService.getPersoneller() : of([] as Personel[]),
+      vardiyalar: canIk ? this.ikService.getVardiyaPlanlari() : of([] as VardiyaPlani[]),
+      stokKalemleri: canStok ? this.stokService.getStokKalemleri() : of([] as StokKalemi[]),
+      stokHareketleri: canStok ? this.stokService.getStokHareketleri() : of([] as StokHareketi[]),
     }).pipe(
       map((raw) => {
+        // Scope department filter list strictly to authorized domains
         const deptSet = new Set<string>();
-        raw.randevular.forEach((r) => r.poliklinikAdi && deptSet.add(r.poliklinikAdi));
-        raw.labIslemleri.forEach((l) => l.departman && deptSet.add(l.departman));
-        raw.personeller.forEach((p) => p.departman && deptSet.add(p.departman));
+        if (canKlinik) {
+          raw.randevular.forEach((r) => r.poliklinikAdi && deptSet.add(r.poliklinikAdi));
+          raw.labIslemleri.forEach((l) => l.departman && deptSet.add(l.departman));
+        }
+        if (canIk) {
+          raw.personeller.forEach((p) => p.departman && deptSet.add(p.departman));
+        }
         const availableDepartments = Array.from(deptSet).sort((a, b) => a.localeCompare(b, 'tr'));
 
         const deptFilter = filter.departman && filter.departman !== 'Tümü' ? filter.departman : null;
+        const hasDateFilter = Boolean(filter.startDate || filter.endDate);
+
         const inDateRange = (value: Date | string | undefined): boolean => {
-          if (!value) return true;
+          if (!hasDateFilter) return true;
+          if (!value) return false;
           const dt = new Date(value);
-          if (Number.isNaN(dt.getTime())) return true;
+          // Invalid date values must NOT pass an active date filter
+          if (Number.isNaN(dt.getTime())) return false;
           if (filter.startDate) {
             const s = new Date(filter.startDate);
+            if (Number.isNaN(s.getTime())) return false;
             s.setHours(0, 0, 0, 0);
             if (dt < s) return false;
           }
           if (filter.endDate) {
             const e = new Date(filter.endDate);
+            if (Number.isNaN(e.getTime())) return false;
             e.setHours(23, 59, 59, 999);
             if (dt > e) return false;
           }
           return true;
         };
 
-        const canKlinik = this.canViewDomain('klinik');
-        const canMali = this.canViewDomain('mali');
-        const canIk = this.canViewDomain('ik');
-        const canStok = this.canViewDomain('stok');
-
-        // 1. Hasta & Randevu + 2. Poliklinik + 3. Lab & Radyoloji (Klinik domain)
         let hastaRandevu: RaporSnapshot['hastaRandevu'] = null;
         let poliklinik: RaporSnapshot['poliklinik'] = null;
         let labRadyoloji: RaporSnapshot['labRadyoloji'] = null;
@@ -229,10 +242,12 @@ export class RaporlamaService {
 
           hastaRandevu = {
             toplamHasta: filteredHastalar.length,
-            aktifHasta: filteredHastalar.filter((h) => h.aktif).length,
+            aktifHasta: filteredHastalar.filter((h) => h.aktif !== false).length,
             toplamRandevu: filteredRandevular.length,
             tamamlananRandevu: filteredRandevular.filter((r) => r.durum === 'Tamamlandı').length,
-            bekleyenRandevu: filteredRandevular.filter((r) => r.durum === 'Bekliyor' || r.durum === 'Geldi' || r.durum === 'Devam Ediyor').length,
+            bekleyenRandevu: filteredRandevular.filter(
+              (r) => r.durum === 'Bekliyor' || r.durum === 'Geldi' || r.durum === 'Devam Ediyor'
+            ).length,
             trendLabels: Array.from(trendMap.keys()),
             trendValues: Array.from(trendMap.values()),
             hastalar: filteredHastalar,
@@ -314,10 +329,9 @@ export class RaporlamaService {
           };
         }
 
-        // 4. Mali Raporlar
         let mali: RaporSnapshot['mali'] = null;
         if (canMali) {
-          const filteredFaturalar = raw.faturalar.filter((f) => inDateRange(f.tarih));
+          const filteredFaturalar = raw.faturalar.filter((f) => f.durum !== 'İptal' && inDateRange(f.tarih));
           const trendMap = new Map<string, { toplam: number; tahsil: number }>();
           filteredFaturalar
             .slice()
@@ -331,10 +345,10 @@ export class RaporlamaService {
             });
 
           mali = {
-            toplamFaturaTutari: filteredFaturalar.reduce((s, f) => s + f.toplamTutar, 0),
-            tahsilEdilenTutar: filteredFaturalar.reduce((s, f) => s + f.odenentTutar, 0),
-            bekleyenTutar: filteredFaturalar.reduce((s, f) => s + f.kalanTutar, 0),
-            sgkPayiTutari: filteredFaturalar.reduce((s, f) => s + (f.sigorta?.tutari ?? 0), 0),
+            toplamFaturaTutari: filteredFaturalar.reduce((s, f) => s + Math.round(f.toplamTutar * 100), 0) / 100,
+            tahsilEdilenTutar: filteredFaturalar.reduce((s, f) => s + Math.round(f.odenentTutar * 100), 0) / 100,
+            bekleyenTutar: filteredFaturalar.reduce((s, f) => s + Math.round(f.kalanTutar * 100), 0) / 100,
+            sgkPayiTutari: filteredFaturalar.reduce((s, f) => s + Math.round((f.sigorta?.tutari ?? 0) * 100), 0) / 100,
             faturaSayisi: filteredFaturalar.length,
             odenenSayisi: filteredFaturalar.filter((f) => f.durum === 'Ödendi').length,
             trendLabels: Array.from(trendMap.keys()),
@@ -344,7 +358,6 @@ export class RaporlamaService {
           };
         }
 
-        // 5. İK & Vardiya
         let ik: RaporSnapshot['ik'] = null;
         if (canIk) {
           const filteredPersonel = raw.personeller.filter((p) => !deptFilter || p.departman === deptFilter);
@@ -370,7 +383,6 @@ export class RaporlamaService {
           };
         }
 
-        // 6. Stok & Kritik Stok
         let stok: RaporSnapshot['stok'] = null;
         if (canStok) {
           const filteredKalemler = raw.stokKalemleri.filter((k) => inDateRange(k.kayitTarihi));
@@ -387,7 +399,7 @@ export class RaporlamaService {
           stok = {
             toplamKalem: filteredKalemler.length,
             kritikKalem: kritikKalemler.length,
-            toplamStokDegeri: filteredKalemler.reduce((s, k) => s + k.toplamDeger, 0),
+            toplamStokDegeri: filteredKalemler.reduce((s, k) => s + Math.round(k.toplamDeger * 100), 0) / 100,
             hareketSayisi: filteredHareketler.length,
             kategoriLabels: Array.from(katMap.keys()),
             kategoriDegerSeries: Array.from(katMap.values()),
@@ -543,9 +555,15 @@ export class RaporlamaService {
     return d.toLocaleDateString('tr-TR', { day: '2-digit', month: '2-digit', year: 'numeric' });
   }
 
-  private escapeCsv(value: unknown): string {
-    const str = String(value ?? '');
-    if (str.includes(';') || str.includes('"') || str.includes('\n')) {
+  /**
+   * Neutralizes CSV formula injection (=, +, -, @, tab, CR) and quotes special characters.
+   */
+  public escapeCsv(value: unknown): string {
+    let str = String(value ?? '');
+    if (/^[=+\-@\t\r]/.test(str)) {
+      str = `'${str}`;
+    }
+    if (str.includes(';') || str.includes('"') || str.includes('\n') || str.includes('\r')) {
       return `"${str.replace(/"/g, '""')}"`;
     }
     return str;

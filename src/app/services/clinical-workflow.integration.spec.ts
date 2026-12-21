@@ -18,7 +18,7 @@ describe('PHASE 06.1 — Cross-Module Clinical Workflow Integration', () => {
   let faturaService: FaturalandirmaService;
 
   beforeEach(() => {
-    localStorage.removeItem('currentUser');
+    localStorage.clear();
     TestBed.configureTestingModule({
       providers: [provideZonelessChangeDetection(), provideRouter([])],
     });
@@ -31,7 +31,7 @@ describe('PHASE 06.1 — Cross-Module Clinical Workflow Integration', () => {
   });
 
   afterEach(() => {
-    localStorage.removeItem('currentUser');
+    localStorage.clear();
   });
 
   it('should execute full E2E flow: Hasta -> Randevu -> Muayene -> Istem -> Lab/Rad -> Onay -> Doktor Kontrol -> Fatura -> Tahsilat', (done) => {
@@ -154,7 +154,15 @@ describe('PHASE 06.1 — Cross-Module Clinical Workflow Integration', () => {
     radyolojiService.getRadyolojiIstekleri().subscribe((istekler) => {
       const rad = istekler.find((r) => r.hastaId === createdHastaId && r.tetkikAdi === 'Akciğer Grafisi');
       expect(rad).toBeTruthy();
-      radyolojiService.istekDurumGuncelle(rad!.id, RadyolojiDurum.RAPOR_TAMAMLANDI).subscribe((ok) => {
+
+      // Rapor girilmeden onaylanamamalı
+      radyolojiService.onaylaRapor(rad!.id).subscribe((blocked) => expect(blocked).toBeFalse());
+
+      radyolojiService.saveRapor(rad!.id, { bulgular: 'Normal akciğer alanları', sonuc: 'Patoloji saptanmadı' }).subscribe((saved) => {
+        expect(saved).toBeTrue();
+      });
+
+      radyolojiService.onaylaRapor(rad!.id).subscribe((ok) => {
         expect(ok).toBeTrue();
 
         // 7. Doktor kontrolü: onaylı lab + tamamlanan radyoloji sonucu görünür
@@ -182,9 +190,11 @@ describe('PHASE 06.1 — Cross-Module Clinical Workflow Integration', () => {
           expect(dup).toBeNull();
           expect(patientFatura!.items.length).toBe(3);
 
-          // Tahsilat
+          // Tahsilat (hasta payı + sigorta payı = toplam; tahsilat kalan hasta payı kadar)
           const toplam = patientFatura!.toplamTutar;
-          faturaService.odemeAl(patientFatura!.id, toplam, 'Kart').subscribe((paid) => {
+          expect(Math.round((patientFatura!.sigorta.tutari + (patientFatura!.hastaPayi ?? 0)) * 100)).toBe(Math.round(toplam * 100));
+          const kalan = patientFatura!.kalanTutar;
+          faturaService.odemeAl(patientFatura!.id, kalan, 'Kart').subscribe((paid) => {
             expect(paid).toBeTrue();
             expect(patientFatura!.durum).toBe('Ödendi');
             expect(patientFatura!.kalanTutar).toBe(0);

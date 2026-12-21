@@ -1,0 +1,303 @@
+<div class="mali-container">
+      <mat-card class="header-card">
+        <mat-card-header>
+          <mat-card-title>
+            <mat-icon>account_balance</mat-icon>
+            Mali İşler Yönetim Sistemi
+          </mat-card-title>
+          <mat-card-subtitle>Faturalandırma, tahsilat ve mali raporlar</mat-card-subtitle>
+        </mat-card-header>
+      </mat-card>
+
+      <div class="stats-grid">
+        <mat-card class="stat-card">
+          <mat-card-content>
+            <div class="stat-content">
+              <mat-icon color="primary">payments</mat-icon>
+              <div class="stat-info">
+                <div class="stat-number">{{istatistikler.gunlukGelir | currency:'TRY':'symbol':'1.0-0':'tr-TR'}}</div>
+                <div class="stat-label">Günlük Gelir</div>
+              </div>
+            </div>
+          </mat-card-content>
+        </mat-card>
+
+        <mat-card class="stat-card">
+          <mat-card-content>
+            <div class="stat-content">
+              <mat-icon color="accent">receipt</mat-icon>
+              <div class="stat-info">
+                <div class="stat-number">{{bekleyenFaturalar.length}}</div>
+                <div class="stat-label">Bekleyen Fatura</div>
+              </div>
+            </div>
+          </mat-card-content>
+        </mat-card>
+
+        <mat-card class="stat-card">
+          <mat-card-content>
+            <div class="stat-content">
+              <mat-icon color="warn">payment</mat-icon>
+              <div class="stat-info">
+                <div class="stat-number">{{istatistikler.bekleyenTahsilat | currency:'TRY':'symbol':'1.0-0'}}</div>
+                <div class="stat-label">Bekleyen Tahsilat</div>
+              </div>
+            </div>
+          </mat-card-content>
+        </mat-card>
+
+        <mat-card class="stat-card">
+          <mat-card-content>
+            <div class="stat-content">
+              <mat-icon>trending_up</mat-icon>
+              <div class="stat-info">
+                <div class="stat-number">{{istatistikler.aylikGelir | currency:'TRY':'symbol':'1.0-0'}}</div>
+                <div class="stat-label">Aylık Gelir</div>
+              </div>
+            </div>
+          </mat-card-content>
+        </mat-card>
+      </div>
+
+      <mat-tab-group class="main-tabs">
+        <!-- Fatura Yönetimi Tab -->
+        <mat-tab label="Fatura Yönetimi ({{bekleyenFaturalar.length}})">
+          <div class="tab-content">
+            <div class="filter-section">
+              <mat-form-field appearance="outline">
+                <mat-label>Durum Filtresi</mat-label>
+                <mat-select [(value)]="selectedDurum" (selectionChange)="filterFaturalar()">
+                  <mat-option value="">Tümü</mat-option>
+                  <mat-option value="Bekliyor">Bekliyor</mat-option>
+                  <mat-option value="Ödendi">Ödendi</mat-option>
+                  <mat-option value="Kısmen Ödendi">Kısmen Ödendi</mat-option>
+                  <mat-option value="İptal">İptal</mat-option>
+                </mat-select>
+              </mat-form-field>
+
+              <mat-form-field appearance="outline">
+                <mat-label>Sigorta Tipi</mat-label>
+                <mat-select [(value)]="selectedSigorta" (selectionChange)="filterFaturalar()">
+                  <mat-option value="">Tümü</mat-option>
+                  <mat-option value="SGK">SGK</mat-option>
+                  <mat-option value="Özel">Özel Sigorta</mat-option>
+                  <mat-option value="Yok">Sigortasız</mat-option>
+                </mat-select>
+              </mat-form-field>
+
+              <button mat-raised-button color="primary" (click)="yeniFaturaOlustur()">
+                <mat-icon>add</mat-icon>
+                Yeni Fatura
+              </button>
+            </div>
+
+            <mat-table [dataSource]="filteredFaturalar" class="fatura-table">
+              <ng-container matColumnDef="faturaNo">
+                <mat-header-cell *matHeaderCellDef>Fatura No</mat-header-cell>
+                <mat-cell *matCellDef="let fatura">{{fatura.faturaNo}}</mat-cell>
+              </ng-container>
+
+              <ng-container matColumnDef="hasta">
+                <mat-header-cell *matHeaderCellDef>Hasta</mat-header-cell>
+                <mat-cell *matCellDef="let fatura">
+                  <div class="hasta-info">
+                    <div>{{fatura.hasta.ad}} {{fatura.hasta.soyad}}</div>
+                    <div class="tc-no">{{maskTc(fatura.hasta.tcKimlik)}}</div>
+                  </div>
+                </mat-cell>
+              </ng-container>
+
+              <ng-container matColumnDef="tarih">
+                <mat-header-cell *matHeaderCellDef>Tarih</mat-header-cell>
+                <mat-cell *matCellDef="let fatura">{{fatura.tarih | date:'dd.MM.yyyy'}}</mat-cell>
+              </ng-container>
+
+              <ng-container matColumnDef="tutar">
+                <mat-header-cell *matHeaderCellDef>Tutar</mat-header-cell>
+                <mat-cell *matCellDef="let fatura">
+                  <div class="tutar-info">
+                    <div class="toplam-tutar">{{fatura.toplamTutar | currency:'TRY':'symbol':'1.2-2'}}</div>
+                    <div class="kalan-tutar" *ngIf="fatura.kalanTutar > 0">
+                      Kalan: {{fatura.kalanTutar | currency:'TRY':'symbol':'1.2-2'}}
+                    </div>
+                  </div>
+                </mat-cell>
+              </ng-container>
+
+              <ng-container matColumnDef="sigorta">
+                <mat-header-cell *matHeaderCellDef>Sigorta</mat-header-cell>
+                <mat-cell *matCellDef="let fatura">
+                  <mat-chip [ngClass]="getSigortaClass(fatura.sigorta.tip)">
+                    {{fatura.sigorta.tip}}
+                  </mat-chip>
+                </mat-cell>
+              </ng-container>
+
+              <ng-container matColumnDef="durum">
+                <mat-header-cell *matHeaderCellDef>Durum</mat-header-cell>
+                <mat-cell *matCellDef="let fatura">
+                  <mat-chip [ngClass]="getDurumClass(fatura.durum)">
+                    {{fatura.durum}}
+                  </mat-chip>
+                </mat-cell>
+              </ng-container>
+
+              <ng-container matColumnDef="actions">
+                <mat-header-cell *matHeaderCellDef>İşlemler</mat-header-cell>
+                <mat-cell *matCellDef="let fatura">
+                  <button mat-icon-button color="primary" (click)="odemeAl(fatura)" 
+                          [disabled]="fatura.durum === 'Ödendi'">
+                    <mat-icon>payment</mat-icon>
+                  </button>
+                  <button mat-icon-button color="accent" (click)="faturaDetay(fatura)">
+                    <mat-icon>visibility</mat-icon>
+                  </button>
+                  <button mat-icon-button (click)="faturaYazdir(fatura)">
+                    <mat-icon>print</mat-icon>
+                  </button>
+                </mat-cell>
+              </ng-container>
+
+              <mat-header-row *matHeaderRowDef="displayedColumns"></mat-header-row>
+              <mat-row *matRowDef="let row; columns: displayedColumns;"></mat-row>
+            </mat-table>
+          </div>
+        </mat-tab>
+
+        <!-- Muhasebe Ekranı Tab -->
+        <mat-tab label="Muhasebe Ekranı">
+          <div class="tab-content">
+            <div class="muhasebe-portal">
+              <mat-card class="portal-card">
+                <mat-card-header>
+                  <mat-card-title>
+                    <mat-icon>account_balance</mat-icon>
+                    Muhasebe Çalışma Alanı
+                  </mat-card-title>
+                  <mat-card-subtitle>Tam fonksiyonel muhasebe işlemlerinizi yönetin</mat-card-subtitle>
+                </mat-card-header>
+                <mat-card-content>
+                  <p>Faturalandırma, tahsilat, SGK bildirimleri ve mali raporlama</p>
+                </mat-card-content>
+                <mat-card-actions>
+                  <button mat-raised-button color="primary" routerLink="/muhasebe-ekrani">
+                    <mat-icon>launch</mat-icon>
+                    Muhasebe Ekranını Aç
+                  </button>
+                </mat-card-actions>
+              </mat-card>
+            </div>
+          </div>
+        </mat-tab>
+
+        <!-- SGK İşlemleri Tab -->
+        <mat-tab label="SGK İşlemleri">
+          <div class="tab-content">
+            <div class="sgk-grid">
+              <mat-card class="sgk-card">
+                <mat-card-header>
+                  <mat-card-title>
+                    <mat-icon>send</mat-icon>
+                    Bekleyen Bildirimler
+                  </mat-card-title>
+                </mat-card-header>
+                <mat-card-content>
+                  <div class="sgk-stat">
+                    <span class="sgk-number">{{sgkBekleyenSayisi}}</span>
+                    <span class="sgk-label">Bildirim</span>
+                  </div>
+                </mat-card-content>
+                <mat-card-actions>
+                  <button mat-raised-button color="primary">
+                    <mat-icon>upload</mat-icon>
+                    Gönder
+                  </button>
+                </mat-card-actions>
+              </mat-card>
+
+              <mat-card class="sgk-card">
+                <mat-card-header>
+                  <mat-card-title>
+                    <mat-icon>check_circle</mat-icon>
+                    Onaylanan Bildirimler
+                  </mat-card-title>
+                </mat-card-header>
+                <mat-card-content>
+                  <div class="sgk-stat">
+                    <span class="sgk-number">{{sgkOnanlanSayisi}}</span>
+                    <span class="sgk-label">Onaylandı</span>
+                  </div>
+                </mat-card-content>
+                <mat-card-actions>
+                  <button mat-raised-button color="accent">
+                    <mat-icon>list</mat-icon>
+                    Listele
+                  </button>
+                </mat-card-actions>
+              </mat-card>
+            </div>
+          </div>
+        </mat-tab>
+
+        <!-- Raporlar Tab -->
+        <mat-tab label="Mali Raporlar">
+          <div class="tab-content">
+            <div class="reports-grid">
+              <mat-card class="report-card">
+                <mat-card-header>
+                  <mat-card-title>
+                    <mat-icon>bar_chart</mat-icon>
+                    Günlük Gelir Raporu
+                  </mat-card-title>
+                </mat-card-header>
+                <mat-card-content>
+                  <p>Bugünün gelir dağılımı ve tahsilat özeti</p>
+                </mat-card-content>
+                <mat-card-actions>
+                  <button mat-raised-button color="primary">
+                    <mat-icon>download</mat-icon>
+                    Rapor Al
+                  </button>
+                </mat-card-actions>
+              </mat-card>
+
+              <mat-card class="report-card">
+                <mat-card-header>
+                  <mat-card-title>
+                    <mat-icon>timeline</mat-icon>
+                    Aylık Analiz
+                  </mat-card-title>
+                </mat-card-header>
+                <mat-card-content>
+                  <p>Son 30 günün gelir trendi ve tahsilat performansı</p>
+                </mat-card-content>
+                <mat-card-actions>
+                  <button mat-raised-button color="accent">
+                    <mat-icon>analytics</mat-icon>
+                    Analiz Görüntüle
+                  </button>
+                </mat-card-actions>
+              </mat-card>
+
+              <mat-card class="report-card">
+                <mat-card-header>
+                  <mat-card-title>
+                    <mat-icon>account_balance_wallet</mat-icon>
+                    Kasa Raporu
+                  </mat-card-title>
+                </mat-card-header>
+                <mat-card-content>
+                  <p>Nakit, kredi kartı ve sigorta tahsilatları</p>
+                </mat-card-content>
+                <mat-card-actions>
+                  <button mat-raised-button color="warn">
+                    <mat-icon>account_balance</mat-icon>
+                    Kasa Özeti
+                  </button>
+                </mat-card-actions>
+              </mat-card>
+            </div>
+          </div>
+        </mat-tab>
+      </mat-tab-group>
+    </div>
