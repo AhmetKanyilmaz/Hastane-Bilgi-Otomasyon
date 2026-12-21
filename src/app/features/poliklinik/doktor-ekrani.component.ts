@@ -523,24 +523,46 @@ export class DoktorEkraniComponent implements OnInit {
     const hastaId = this.selectedHasta.id;
     const hastaAdi = `${this.selectedHasta.ad} ${this.selectedHasta.soyad}`;
     const hastaTcKimlik = this.selectedHasta.tcKimlik;
+    const testsToSend = [...this.selectedTests];
 
-    this.selectedTests.forEach((test) => {
-      this.poliklinikService.createIstem({
-        hastaId,
-        hastaAdi,
-        hastaTcKimlik,
-        tip: this.getTestTip(test) as 'Laboratuvar' | 'Radyoloji',
-        kategori: this.getTestKategori(test),
-        testAdi: test,
-        acilDurum: this.acilIstem,
-        doktorNotu: this.istemNotu,
-      }).subscribe();
+    let succeeded = 0;
+    const failedTests: string[] = [];
+
+    testsToSend.forEach((test) => {
+      this.poliklinikService
+        .createIstem({
+          hastaId,
+          hastaAdi,
+          hastaTcKimlik,
+          tip: this.getTestTip(test) as 'Laboratuvar' | 'Radyoloji',
+          kategori: this.getTestKategori(test),
+          testAdi: test,
+          acilDurum: this.acilIstem,
+          doktorNotu: this.istemNotu,
+        })
+        .subscribe({
+          next: () => {
+            succeeded++;
+          },
+          error: () => {
+            failedTests.push(test);
+          },
+        });
     });
 
-    this.selectedTests = [];
-    this.istemNotu = '';
-    this.acilIstem = false;
-    this.snackBar.open('İstemler başarıyla gönderildi.', 'Tamam', { duration: 3000 });
+    if (failedTests.length === 0) {
+      this.selectedTests = [];
+      this.istemNotu = '';
+      this.acilIstem = false;
+      this.snackBar.open(`${succeeded} tetkik istemi başarıyla gönderildi.`, 'Tamam', { duration: 3000 });
+    } else {
+      this.selectedTests = failedTests;
+      this.snackBar.open(
+        `${succeeded} istem gönderildi, ${failedTests.length} istem başarısız oldu: ${failedTests.join(', ')}`,
+        'Tamam',
+        { duration: 5000 }
+      );
+    }
   }
 
   getTestTip(test: string): string {

@@ -2,19 +2,29 @@ import { LOCALE_ID, provideZonelessChangeDetection } from '@angular/core';
 import { registerLocaleData } from '@angular/common';
 import localeTr from '@angular/common/locales/tr';
 import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
 import { DoktorEkraniComponent } from './doktor-ekrani.component';
+import { AuthService } from '../../services/auth.service';
 
 registerLocaleData(localeTr);
 
 describe('DoktorEkraniComponent', () => {
   beforeEach(async () => {
+    localStorage.clear();
     await TestBed.configureTestingModule({
       imports: [DoktorEkraniComponent],
       providers: [
         provideZonelessChangeDetection(),
+        provideRouter([]),
         { provide: LOCALE_ID, useValue: 'tr-TR' },
       ],
     }).compileComponents();
+    const auth = TestBed.inject(AuthService);
+    auth.login({ email: 'dr.ahmet@hastane.com', password: '123456' }).subscribe();
+  });
+
+  afterEach(() => {
+    localStorage.clear();
   });
 
   it('should load today appointments and mask TC/phone by default', () => {

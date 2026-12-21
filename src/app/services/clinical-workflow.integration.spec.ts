@@ -154,7 +154,15 @@ describe('PHASE 06.1 — Cross-Module Clinical Workflow Integration', () => {
     radyolojiService.getRadyolojiIstekleri().subscribe((istekler) => {
       const rad = istekler.find((r) => r.hastaId === createdHastaId && r.tetkikAdi === 'Akciğer Grafisi');
       expect(rad).toBeTruthy();
-      radyolojiService.istekDurumGuncelle(rad!.id, RadyolojiDurum.RAPOR_TAMAMLANDI).subscribe((ok) => {
+
+      // Rapor girilmeden onaylanamamalı
+      radyolojiService.onaylaRapor(rad!.id).subscribe((blocked) => expect(blocked).toBeFalse());
+
+      radyolojiService.saveRapor(rad!.id, { bulgular: 'Normal akciğer alanları', sonuc: 'Patoloji saptanmadı' }).subscribe((saved) => {
+        expect(saved).toBeTrue();
+      });
+
+      radyolojiService.onaylaRapor(rad!.id).subscribe((ok) => {
         expect(ok).toBeTrue();
 
         // 7. Doktor kontrolü: onaylı lab + tamamlanan radyoloji sonucu görünür
