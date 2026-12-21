@@ -1,6 +1,6 @@
 import { Injectable, signal, computed, Inject, PLATFORM_ID, inject } from '@angular/core';
 import { Router } from '@angular/router';
-import { BehaviorSubject, Observable, of, throwError, map, tap, catchError } from 'rxjs';
+import { BehaviorSubject, Observable, of, throwError, map, tap, catchError, shareReplay } from 'rxjs';
 import { User, LoginRequest, AuthResponse } from '../models/user.model';
 import { isPlatformBrowser } from '@angular/common';
 import {
@@ -58,6 +58,7 @@ export class AuthService {
   public currentUser = signal<User | null>(null);
   public serverPermissionsSignal = signal<Permission[] | null>(null);
   public isLoggedIn = computed(() => this.currentUser() !== null);
+  private sessionRestore$: Observable<boolean> | null = null;
 
   private readonly initialUsers: User[] = [
     { id: '1', name: 'Dr. Ahmet Yılmaz', role: 'doktor', aktif: true, email: 'dr.ahmet@hastane.com', department: 'Dahiliye', specialization: 'İç Hastalıkları' },
@@ -141,20 +142,35 @@ export class AuthService {
     this.loadDemoSession();
   }
 
+  public ensureSessionRestored(): Observable<boolean> {
+    if (this.isAuthenticated() || this.appMode.isDemoMode() || !isPlatformBrowser(this.platformId) || !this.apiClient) {
+      return of(this.isAuthenticated());
+    }
+    if (!this.sessionRestore$) {
+      this.sessionRestore$ = this.apiClient.get<ServerAuthResponse>('/auth/me').pipe(
+        tap((res) => {
+          this.appMode.clearServerError();
+          this.apiClient?.setCsrfToken(res.csrfToken);
+          this.serverPermissionsSignal.set(res.permissions);
+          this.currentUser.set(res.user);
+          this.currentUserSubject.next(res.user);
+          this.sessionRestore$ = of(true);
+        }),
+        map(() => true),
+        catchError(() => {
+          this.clearInMemorySession();
+          return of(false);
+        }),
+        shareReplay(1)
+      );
+    }
+    return this.sessionRestore$;
+  }
+
   private restoreServerSession(): void {
     if (!isPlatformBrowser(this.platformId) || !this.apiClient) return;
-    this.apiClient.get<ServerAuthResponse>('/auth/me').subscribe({
-      next: (res) => {
-        this.appMode.clearServerError();
-        this.apiClient?.setCsrfToken(res.csrfToken);
-        this.serverPermissionsSignal.set(res.permissions);
-        this.currentUser.set(res.user);
-        this.currentUserSubject.next(res.user);
-      },
-      error: () => {
-        this.clearInMemorySession();
-      },
-    });
+    this.sessionRestore$ = null;
+    this.ensureSessionRestored().subscribe();
   }
 
   login(credentials: LoginRequest): Observable<AuthResponse> {
@@ -169,6 +185,7 @@ export class AuthService {
           this.serverPermissionsSignal.set(res.permissions);
           this.currentUser.set(res.user);
           this.currentUserSubject.next(res.user);
+          this.sessionRestore$ = of(true);
         }),
         map((res) => ({
           user: res.user,
@@ -202,6 +219,7 @@ export class AuthService {
 
   logout(): void {
     if (this.appMode.isServerMode()) {
+      this.sessionRestore$ = null;
       this.apiClient?.post('/auth/logout', {}).subscribe({
         complete: () => this.apiClient?.clearCsrfToken(),
         error: () => this.apiClient?.clearCsrfToken(),

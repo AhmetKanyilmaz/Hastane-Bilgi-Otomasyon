@@ -225,17 +225,19 @@ export class DoktorRandevuComponent implements OnInit {
       oncelik: formValue.oncelik
     };
 
-    this.poliklinikService.randevuAl(yeniRandevu).subscribe(success => {
-      this.yukleniyor = false;
-      if (success) {
-        console.log('Randevu başarıyla alındı!');
-        this.randevuForm.reset();
-        this.randevuForm.patchValue({ oncelik: RandevuOncelik.NORMAL });
-        this.seciliSlot = null;
-        this.randevuSlotlari = [];
-      } else {
-        console.log('Randevu alınırken hata oluştu');
-      }
+    this.poliklinikService.randevuAl(yeniRandevu).subscribe({
+      next: (success) => {
+        this.yukleniyor = false;
+        if (success) {
+          this.randevuForm.reset();
+          this.randevuForm.patchValue({ oncelik: RandevuOncelik.NORMAL });
+          this.seciliSlot = null;
+          this.randevuSlotlari = [];
+        }
+      },
+      error: () => {
+        this.yukleniyor = false;
+      },
     });
   }
 

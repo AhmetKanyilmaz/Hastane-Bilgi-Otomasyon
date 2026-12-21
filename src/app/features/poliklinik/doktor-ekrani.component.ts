@@ -1,4 +1,6 @@
 import { Component, OnInit, inject } from '@angular/core';
+import { forkJoin, of } from 'rxjs';
+import { catchError, map } from 'rxjs/operators';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { MatCardModule } from '@angular/material/card';
@@ -528,41 +530,42 @@ export class DoktorEkraniComponent implements OnInit {
     let succeeded = 0;
     const failedTests: string[] = [];
 
-    testsToSend.forEach((test) => {
-      this.poliklinikService
-        .createIstem({
-          hastaId,
-          hastaAdi,
-          hastaTcKimlik,
-          tip: this.getTestTip(test) as 'Laboratuvar' | 'Radyoloji',
-          kategori: this.getTestKategori(test),
-          testAdi: test,
-          acilDurum: this.acilIstem,
-          doktorNotu: this.istemNotu,
-        })
-        .subscribe({
-          next: () => {
-            succeeded++;
-          },
-          error: () => {
-            failedTests.push(test);
-          },
-        });
-    });
+    forkJoin(
+      testsToSend.map((test) =>
+        this.poliklinikService
+          .createIstem({
+            hastaId,
+            hastaAdi,
+            hastaTcKimlik,
+            tip: this.getTestTip(test) as 'Laboratuvar' | 'Radyoloji',
+            kategori: this.getTestKategori(test),
+            testAdi: test,
+            acilDurum: this.acilIstem,
+            doktorNotu: this.istemNotu,
+          })
+          .pipe(
+            map(() => ({ test, ok: true })),
+            catchError(() => of({ test, ok: false }))
+          )
+      )
+    ).subscribe((results) => {
+      const okCount = results.filter((r) => r.ok).length;
+      const failed = results.filter((r) => !r.ok).map((r) => r.test);
 
-    if (failedTests.length === 0) {
-      this.selectedTests = [];
-      this.istemNotu = '';
-      this.acilIstem = false;
-      this.snackBar.open(`${succeeded} tetkik istemi başarıyla gönderildi.`, 'Tamam', { duration: 3000 });
-    } else {
-      this.selectedTests = failedTests;
-      this.snackBar.open(
-        `${succeeded} istem gönderildi, ${failedTests.length} istem başarısız oldu: ${failedTests.join(', ')}`,
-        'Tamam',
-        { duration: 5000 }
-      );
-    }
+      if (failed.length === 0) {
+        this.selectedTests = [];
+        this.istemNotu = '';
+        this.acilIstem = false;
+        this.snackBar.open(`${okCount} tetkik istemi başarıyla gönderildi.`, 'Tamam', { duration: 3000 });
+      } else {
+        this.selectedTests = failed;
+        this.snackBar.open(
+          `${okCount} istem gönderildi, ${failed.length} istem başarısız oldu: ${failed.join(', ')}`,
+          'Tamam',
+          { duration: 5000 }
+        );
+      }
+    });
   }
 
   getTestTip(test: string): string {

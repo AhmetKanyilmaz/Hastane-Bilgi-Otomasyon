@@ -93,7 +93,7 @@ flowchart LR
 ## Demo Hesapları (Sentetik Veri)
 
 - **Demo Modu ortak şifre:** `123456`
-- **Yerel Server Modu varsayılan geliştirme seed şifresi:** `SEED_USER_PASSWORD` ortam değişkeni (yerelde tanımlı değilse `HbysDemo!2026`; `.env.example` içinde geçerli parola veya gizli anahtar bulunmaz)
+- **Yerel Server Modu geliştirme seed:** Production ortamında demo kullanıcıları **otomatik oluşturulmaz** ve varsayılan parolalar reddedilir. Yerel geliştirmede `ENABLE_DEMO_SEED=true` ve `SEED_PASSWORD` ile sentetik demo verisi yüklenebilir; ilk production yönetici hesabı için `npm run bootstrap:admin` CLI kullanılır. `.env.example` içinde geçerli parola veya gizli anahtar bulunmaz.
 
 | Rol | E-posta |
 | --- | --- |
@@ -146,13 +146,13 @@ Aynı yerel ortamda ölçülen başlangıç (`main` @ `25774d4`) ve güncel (`fe
 
 | Metrik | Başlangıç (`main` @ `25774d4`) | Güncel Branch |
 | --- | --- | --- |
-| **Angular Karma/Jasmine Testleri** | `41 SUCCESS / 0 FAILED` (`6.49s`) | `53 SUCCESS / 0 FAILED` (`1.02s`) |
-| **Backend API Entegrasyon Testleri** | Yok | `8 PASS / 0 FAIL` (`1.87s`) |
-| **Initial Bundle (Raw / Transfer)** | `368.97 kB` / `102.12 kB` | `392.81 kB` / `109.05 kB` (`0` bütçe uyarısı) |
-| **Production Build Süresi** | `33.81s` | `29.51s` (`17` prerender rota) |
-| **GitHub Pages Build Süresi** | `30.76s` | `27.73s` |
+| **Angular Karma/Jasmine Testleri** | `41 SUCCESS / 0 FAILED` (`6.49s`) | `58 SUCCESS / 0 FAILED` |
+| **Backend API Entegrasyon Testleri** | Yok | `10 PASS / 0 FAIL` (`2.98s`) |
+| **Initial Bundle (Raw / Transfer)** | `368.97 kB` / `102.12 kB` | `395.96 kB` / `109.50 kB` (`0` bütçe uyarısı) |
+| **Production Build Süresi** | `33.81s` | `39.36s` (`17` prerender rota) |
+| **GitHub Pages Build Süresi** | `30.76s` | `44.19s` |
 | **Production Bağımlılık Denetimi (`--omit=dev`)** | `12` açık (`1` moderate, `9` high, `2` critical) | **`0` açık** (`npm audit fix --force` kullanılmadan) |
-| **Tüm Bağımlılıklar (`dev` dahil)** | `60` açık (`35` high, `6` critical) | `17` dev-only açık (`karma`/`build` zinciri) |
+| **Tüm Bağımlılıklar (`dev` dahil)** | `60` açık (`35` high, `6` critical) | `17` dev-only açık (`@angular/build`/`karma` zinciri; breaking major gerektirdiği için `--force` uygulanmadı) |
 
 ---
 

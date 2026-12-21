@@ -95,7 +95,7 @@ export function sanitizeCsvCell(value: unknown): string {
 }
 
 export const LAB_STATE_TRANSITIONS: Record<string, string[]> = {
-  Bekliyor: ['Örnek Alındı', 'İptal'],
+  Bekliyor: ['Örnek Alındı', 'İşlemde', 'İptal'],
   'Örnek Alındı': ['İşlemde', 'İptal'],
   İşlemde: ['Sonuç Girildi', 'İptal'],
   'Sonuç Girildi': ['Onaylandı', 'Revize Gerekli'],

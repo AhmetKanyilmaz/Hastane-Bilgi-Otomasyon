@@ -366,6 +366,7 @@ test('Backend API Security, RBAC, Record Isolation, Business Logic & Persistence
   await t.test('8. Production security invariants: no demo seed, no dev passwords, no rate-limit bypass, localhost default', async () => {
     const prodDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hbys-prod-test-'));
     const prodDbPath = path.join(prodDir, 'prod.sqlite');
+    const dynamicTestSecret = 'test-only-' + Math.random().toString(36).slice(2) + '-' + Date.now() + '-secret-value';
 
     try {
       // Default host binds to 127.0.0.1
@@ -378,7 +379,7 @@ test('Backend API Security, RBAC, Record Isolation, Business Logic & Persistence
         () =>
           loadConfig({
             NODE_ENV: 'production',
-            SESSION_SECRET: 'a-very-strong-production-secret-32-chars!!',
+            SESSION_SECRET: dynamicTestSecret,
             ENABLE_DEMO_SEED: 'true',
           }),
         /ENABLE_DEMO_SEED/i
@@ -389,7 +390,7 @@ test('Backend API Security, RBAC, Record Isolation, Business Logic & Persistence
         () =>
           loadConfig({
             NODE_ENV: 'production',
-            SESSION_SECRET: 'a-very-strong-production-secret-32-chars!!',
+            SESSION_SECRET: dynamicTestSecret,
             DISABLE_RATE_LIMIT: '1',
           }),
         /Rate limiting/i
@@ -402,7 +403,7 @@ test('Backend API Security, RBAC, Record Isolation, Business Logic & Persistence
             config: {
               isProduction: true,
               dbPath: prodDbPath,
-              sessionSecret: 'a-very-strong-production-secret-32-chars!!',
+              sessionSecret: dynamicTestSecret,
               cookieSecure: true,
             },
             enableDemoSeed: true,
@@ -416,7 +417,7 @@ test('Backend API Security, RBAC, Record Isolation, Business Logic & Persistence
             config: {
               isProduction: true,
               dbPath: prodDbPath,
-              sessionSecret: 'a-very-strong-production-secret-32-chars!!',
+              sessionSecret: dynamicTestSecret,
               disableRateLimit: true,
               cookieSecure: true,
             },
@@ -429,7 +430,7 @@ test('Backend API Security, RBAC, Record Isolation, Business Logic & Persistence
         config: {
           isProduction: true,
           dbPath: prodDbPath,
-          sessionSecret: 'a-very-strong-production-secret-32-chars!!',
+          sessionSecret: dynamicTestSecret,
           cookieSecure: true,
           disableRateLimit: false,
           enableDemoSeed: false,

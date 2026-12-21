@@ -1,6 +1,6 @@
 import { Injectable, inject } from '@angular/core';
 import { BehaviorSubject, Observable, of, throwError } from 'rxjs';
-import { map } from 'rxjs/operators';
+import { map, tap } from 'rxjs/operators';
 import { Doktor, Poliklinik, POLIKLINIKLER, Gun, RandevuSlot, YeniRandevu } from '../models/poliklinik.model';
 import { Randevu as MuayeneRandevu, Muayene, Istem } from '../models/muayene.model';
 import { Randevu as TakipRandevu } from '../models/randevu.model';
@@ -159,6 +159,8 @@ export class PoliklinikService {
     return of(POLIKLINIKLER.find((p) => p.id === id));
   }
 
+  private serverDoktorlar: Array<Doktor & { serverId?: string }> = [];
+
   getDoktorlar(): Observable<Doktor[]> {
     if (this.appMode.isServerMode()) {
       return this.api
@@ -169,9 +171,10 @@ export class PoliklinikService {
             soyad: string;
             unvan: string;
             uzmanlik: string;
-            departmanId: string;
-            departmanAdi: string;
-            aktif: boolean;
+            departmentId?: string;
+            departmentName?: string;
+            departmanAdi?: string;
+            aktif?: boolean;
             calismaSaatleri: Array<{ gun: string; baslangic: string; bitis: string; aktif: boolean }>;
           }>
         >('/doctors')
@@ -187,10 +190,10 @@ export class PoliklinikService {
               telefon: '',
               email: '',
               poliklinikId: 1,
-              poliklinikAdi: d.departmanAdi,
+              poliklinikAdi: d.departmentName || d.departmanAdi || 'Poliklinik',
               uzmanlikAlani: d.uzmanlik,
               deneyimYil: 10,
-              aktif: d.aktif,
+              aktif: d.aktif !== false,
               diploma: [],
               calismaSaatleri: (d.calismaSaatleri || []).map((cs) => ({
                 gun: cs.gun as Gun,
@@ -198,8 +201,11 @@ export class PoliklinikService {
                 bitis: cs.bitis,
                 aktif: cs.aktif,
               })),
-            })) as Doktor[]
-          )
+            })) as Array<Doktor & { serverId?: string }>
+          ),
+          tap((mapped) => {
+            this.serverDoktorlar = mapped;
+          })
         );
     }
     return of(this.doktorlar);
@@ -230,14 +236,36 @@ export class PoliklinikService {
    * and existing non-cancelled appointments in RandevuService. No Math.random().
    */
   getMusaitRandevuSlotlari(doktorId: number, tarih: Date): Observable<RandevuSlot[]> {
-    const doktor = this.doktorlar.find((d) => d.id === doktorId && d.aktif);
-    if (!doktor) {
-      return of([]);
-    }
-
     const dateIso = toIstanbulIsoDate(tarih);
     const todayIso = todayIstanbulIso();
     if (!dateIso || dateIso < todayIso) {
+      return of([]);
+    }
+
+    if (this.appMode.isServerMode()) {
+      const serverDoc = this.serverDoktorlar.find((d) => d.id === doktorId) ?? this.serverDoktorlar[0];
+      const targetId = serverDoc?.serverId || 'doc_ahmet';
+      return this.api
+        .get<Array<{ saat: string; musait: boolean; doktorId: string; doktorAdi: string }>>(
+          `/appointments/slots?doctorId=${encodeURIComponent(targetId)}&date=${encodeURIComponent(dateIso)}`
+        )
+        .pipe(
+          map((slots) =>
+            slots.map((s) => ({
+              tarih,
+              saat: s.saat,
+              doktorId,
+              doktorAdi: s.doktorAdi,
+              poliklinikId: serverDoc?.poliklinikId || 1,
+              poliklinikAdi: serverDoc?.poliklinikAdi || 'Poliklinik',
+              musait: s.musait,
+            }))
+          )
+        );
+    }
+
+    const doktor = this.doktorlar.find((d) => d.id === doktorId && d.aktif);
+    if (!doktor) {
       return of([]);
     }
 
@@ -275,6 +303,25 @@ export class PoliklinikService {
    * Persists a real appointment through the centralized RandevuService with full validation.
    */
   randevuAl(randevu: YeniRandevu): Observable<boolean> {
+    if (this.appMode.isServerMode()) {
+      const serverDoc = this.serverDoktorlar.find((d) => d.id === Number(randevu.doktorId));
+      const targetDoctorId = serverDoc?.serverId || String(randevu.doktorId);
+      return this.randevuService
+        .randevuKaydet({
+          hastaId: String(randevu.hastaId),
+          doktorId: targetDoctorId,
+          doktorAdi: serverDoc ? `${serverDoc.unvan} ${serverDoc.ad} ${serverDoc.soyad}` : '',
+          poliklinikId: String(serverDoc?.poliklinikId || '1'),
+          poliklinikAdi: serverDoc?.poliklinikAdi || 'Poliklinik',
+          randevuTarihi: randevu.tarih,
+          randevuSaati: randevu.saat,
+          sikayet: randevu.sikayet,
+          notlar: randevu.notlar,
+          oncelik: randevu.oncelik as any,
+        })
+        .pipe(map(() => true));
+    }
+
     const doktor = this.doktorlar.find((d) => d.id === Number(randevu.doktorId) && d.aktif);
     if (!doktor) {
       return throwError(() => new Error('Seçilen doktor bulunamadı.'));

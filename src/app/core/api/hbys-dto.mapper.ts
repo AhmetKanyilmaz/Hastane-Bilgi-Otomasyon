@@ -49,12 +49,17 @@ export interface ApiAppointmentDto {
   hastaTcMasked?: string;
   doktorId: string;
   doktorAdi: string;
-  poliklinikId: string;
-  poliklinikAdi: string;
-  randevuTarihi: string;
-  randevuSaati: string;
+  poliklinikId?: string;
+  departmanId?: string;
+  poliklinikAdi?: string;
+  departmanAdi?: string;
+  randevuTarihi?: string;
+  tarih?: string;
+  randevuSaati?: string;
+  saat?: string;
   durum: Randevu['durum'];
   randevuTuru?: Randevu['randevuTuru'];
+  tip?: Randevu['randevuTuru'];
   oncelik?: Randevu['oncelik'];
   sikayet?: string;
   notlar?: string;
@@ -317,12 +322,12 @@ export function mapApiAppointmentToRandevu(dto: ApiAppointmentDto): Randevu {
     hastaSoyadi,
     doktorId: dto.doktorId,
     doktorAdi: dto.doktorAdi,
-    poliklinikId: dto.poliklinikId,
-    poliklinikAdi: dto.poliklinikAdi,
-    randevuTarihi: safeDate(dto.randevuTarihi),
-    randevuSaati: dto.randevuSaati,
+    poliklinikId: dto.departmanId || dto.poliklinikId || '1',
+    poliklinikAdi: dto.departmanAdi || dto.poliklinikAdi || 'Poliklinik',
+    randevuTarihi: safeDate(dto.tarih || dto.randevuTarihi),
+    randevuSaati: dto.saat || dto.randevuSaati || '',
     durum: dto.durum,
-    randevuTuru: dto.randevuTuru || 'İlk Muayene',
+    randevuTuru: dto.tip || dto.randevuTuru || 'İlk Muayene',
     oncelik: dto.oncelik || 'Normal',
     sikayet: dto.sikayet,
     notlar: dto.iptalNedeni ? `${dto.notlar || ''} İptal nedeni: ${dto.iptalNedeni}`.trim() : dto.notlar,
