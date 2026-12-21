@@ -147,10 +147,10 @@ Aynı yerel ortamda ölçülen başlangıç (`main` @ `25774d4`) ve güncel (`fe
 | Metrik | Başlangıç (`main` @ `25774d4`) | Güncel Branch |
 | --- | --- | --- |
 | **Angular Karma/Jasmine Testleri** | `41 SUCCESS / 0 FAILED` (`6.49s`) | `58 SUCCESS / 0 FAILED` |
-| **Backend API Entegrasyon Testleri** | Yok | `10 PASS / 0 FAIL` (`2.98s`) |
-| **Initial Bundle (Raw / Transfer)** | `368.97 kB` / `102.12 kB` | `395.96 kB` / `109.50 kB` (`0` bütçe uyarısı) |
-| **Production Build Süresi** | `33.81s` | `39.36s` (`17` prerender rota) |
-| **GitHub Pages Build Süresi** | `30.76s` | `44.19s` |
+| **Backend API Entegrasyon Testleri** | Yok | `11 PASS / 0 FAIL` (`3.41s`) |
+| **Initial Bundle (Raw / Transfer)** | `368.97 kB` / `102.12 kB` | `396.77 kB` / `109.73 kB` (`0` bütçe uyarısı) |
+| **Production Build Süresi** | `33.81s` | `28.63s` (`17` prerender rota) |
+| **GitHub Pages Build Süresi** | `30.76s` | `26.41s` |
 | **Production Bağımlılık Denetimi (`--omit=dev`)** | `12` açık (`1` moderate, `9` high, `2` critical) | **`0` açık** (`npm audit fix --force` kullanılmadan) |
 | **Tüm Bağımlılıklar (`dev` dahil)** | `60` açık (`35` high, `6` critical) | `17` dev-only açık (`@angular/build`/`karma` zinciri; breaking major gerektirdiği için `--force` uygulanmadı) |
 

@@ -365,33 +365,37 @@ export class FaturalandirmaService {
   }
 
   getMaliRapor(): Observable<MaliRapor> {
-    const bugun = new Date();
-    const gunlukFaturalar = this.faturalar.filter(
-      (f) => f.durum !== 'İptal' && new Date(f.tarih).toDateString() === bugun.toDateString()
-    );
+    const compute = (list: Fatura[]): MaliRapor => {
+      const bugun = new Date();
+      const gunlukFaturalar = list.filter((f) => f.durum !== 'İptal');
+      const sumKurus = (items: Fatura[], pick: (f: Fatura) => number) =>
+        items.reduce((acc, f) => acc + tryToKurus(pick(f)), 0) / 100;
 
-    const sumKurus = (list: Fatura[], pick: (f: Fatura) => number) =>
-      list.reduce((acc, f) => acc + tryToKurus(pick(f)), 0) / 100;
+      return {
+        tarih: bugun,
+        gunlukGelir: sumKurus(gunlukFaturalar, (f) => f.odenentTutar),
+        sgkGelir: sumKurus(
+          gunlukFaturalar.filter((f) => f.sigorta.tip === 'SGK'),
+          (f) => f.sigorta.tutari
+        ),
+        ozelSigortaGelir: sumKurus(
+          gunlukFaturalar.filter((f) => f.sigorta.tip === 'Özel'),
+          (f) => f.sigorta.tutari
+        ),
+        nakitGelir: sumKurus(
+          gunlukFaturalar.filter((f) => f.odemeTipi === 'Nakit'),
+          (f) => f.odenentTutar
+        ),
+        toplamFatura: gunlukFaturalar.length,
+        odenenFatura: gunlukFaturalar.filter((f) => f.durum === 'Ödendi').length,
+        bekleyenFatura: gunlukFaturalar.filter((f) => f.durum === 'Bekliyor' || f.durum === 'Kısmen Ödendi').length,
+      };
+    };
 
-    return of({
-      tarih: bugun,
-      gunlukGelir: sumKurus(gunlukFaturalar, (f) => f.odenentTutar),
-      sgkGelir: sumKurus(
-        gunlukFaturalar.filter((f) => f.sigorta.tip === 'SGK'),
-        (f) => f.sigorta.tutari
-      ),
-      ozelSigortaGelir: sumKurus(
-        gunlukFaturalar.filter((f) => f.sigorta.tip === 'Özel'),
-        (f) => f.sigorta.tutari
-      ),
-      nakitGelir: sumKurus(
-        gunlukFaturalar.filter((f) => f.odemeTipi === 'Nakit'),
-        (f) => f.odenentTutar
-      ),
-      toplamFatura: gunlukFaturalar.length,
-      odenenFatura: gunlukFaturalar.filter((f) => f.durum === 'Ödendi').length,
-      bekleyenFatura: gunlukFaturalar.filter((f) => f.durum === 'Bekliyor' || f.durum === 'Kısmen Ödendi').length,
-    });
+    if (this.appMode.isServerMode()) {
+      return this.getFaturalar().pipe(map(compute));
+    }
+    return of(compute(this.faturalar));
   }
 
   /**

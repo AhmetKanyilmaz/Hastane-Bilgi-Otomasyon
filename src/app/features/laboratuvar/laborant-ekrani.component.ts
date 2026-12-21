@@ -1,4 +1,4 @@
-import { Component, OnInit } from '@angular/core';
+import { Component, OnInit, ChangeDetectorRef } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { MatCardModule } from '@angular/material/card';
@@ -56,7 +56,8 @@ export class LaborantEkraniComponent implements OnInit {
 
   constructor(
     private labService: LabService,
-    private snackBar: MatSnackBar
+    private snackBar: MatSnackBar,
+    private cdr: ChangeDetectorRef
   ) {}
 
   ngOnInit(): void {
@@ -67,6 +68,7 @@ export class LaborantEkraniComponent implements OnInit {
     this.labService.getBekleyenIslemler().subscribe(islemler => {
       this.bekleyenIslemler = islemler;
       this.filteredIslemler = islemler;
+      this.cdr.markForCheck();
     });
   }
 

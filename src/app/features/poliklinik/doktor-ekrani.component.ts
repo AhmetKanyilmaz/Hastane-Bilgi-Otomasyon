@@ -1,4 +1,4 @@
-import { Component, OnInit, inject } from '@angular/core';
+import { Component, OnInit, inject, ChangeDetectorRef } from '@angular/core';
 import { forkJoin, of } from 'rxjs';
 import { catchError, map } from 'rxjs/operators';
 import { CommonModule } from '@angular/common';
@@ -382,6 +382,7 @@ import { Hasta } from '../../models/hasta.model';
 export class DoktorEkraniComponent implements OnInit {
   private readonly poliklinikService = inject(PoliklinikService);
   private readonly snackBar = inject(MatSnackBar);
+  private readonly cdr = inject(ChangeDetectorRef);
 
   displayedColumns = ['saat', 'hasta', 'tip', 'durum', 'islem'];
   randevular: Randevu[] = [];
@@ -422,6 +423,7 @@ export class DoktorEkraniComponent implements OnInit {
     this.poliklinikService.getBugununRandevulari().subscribe((randevular) => {
       this.randevular = randevular;
       this.filterRandevular();
+      this.cdr.markForCheck();
     });
   }
 

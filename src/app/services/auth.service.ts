@@ -18,6 +18,7 @@ import {
 import { AppModeService } from '../core/runtime/app-mode.service';
 import { DemoRepositoryService } from '../core/data/demo-repository.service';
 import { ApiClientService } from '../core/runtime/api-client.service';
+import { validateServerPassword } from '../core/auth/password-policy';
 
 export interface AdminAuditLog {
   id: string;
@@ -382,17 +383,35 @@ export class AuthService {
   public createUserServer(input: {
     name: string;
     email: string;
-    password?: string;
+    password: string;
     department: string;
     role: UserRole;
     roles?: UserRole[];
     aktif?: boolean;
   }): Observable<AdminActionResult> {
     if (!this.apiClient) return throwError(() => new Error('HTTP istemcisi yapılandırılmamış.'));
+    const pwErr = validateServerPassword(input.password);
+    if (pwErr) {
+      return throwError(() => new Error(pwErr));
+    }
     return this.apiClient.post<User>('/admin/users', input).pipe(
       tap(() => this.refreshAdminData()),
       map(() => ({ ok: true }))
     );
+  }
+
+  public resetUserPasswordServer(id: string, newPassword: string): Observable<AdminActionResult> {
+    if (!this.apiClient) return throwError(() => new Error('HTTP istemcisi yapılandırılmamış.'));
+    const pwErr = validateServerPassword(newPassword);
+    if (pwErr) {
+      return throwError(() => new Error(pwErr));
+    }
+    return this.apiClient
+      .post<{ ok: boolean }>(`/admin/users/${encodeURIComponent(id)}/reset-password`, { newPassword })
+      .pipe(
+        tap(() => this.refreshAdminData()),
+        map(() => ({ ok: true }))
+      );
   }
 
   public updateUserServer(

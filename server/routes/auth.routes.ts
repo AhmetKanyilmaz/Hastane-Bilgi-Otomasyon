@@ -10,6 +10,7 @@ import {
   requireAuth,
   requirePermission,
 } from '../middleware/security.js';
+import { validateStrongPassword } from '../utils/domain-helpers.js';
 
 export function createAuthRouter(hbysDb: HbysDatabase, config: ServerConfig): Router {
   const router = Router();
@@ -193,7 +194,7 @@ export function createAuthRouter(hbysDb: HbysDatabase, config: ServerConfig): Ro
   router.post('/admin/users', requirePermission('admin:manage'), (req, res) => {
     const name = String(req.body?.name || '').trim();
     const email = String(req.body?.email || '').trim().toLowerCase();
-    const password = String(req.body?.password || 'HbysTemp!2026');
+    const rawPassword = typeof req.body?.password === 'string' ? req.body.password : '';
     const role = String(req.body?.role || '').trim();
     const extraRoles = Array.isArray(req.body?.roles) ? req.body.roles.map(String) : [];
     const department = String(req.body?.department || 'Genel').trim();
@@ -203,8 +204,13 @@ export function createAuthRouter(hbysDb: HbysDatabase, config: ServerConfig): Ro
       res.status(400).json({ error: 'Ad, e-posta ve ana rol zorunludur.' });
       return;
     }
-    if (password.length < 6) {
-      res.status(400).json({ error: 'Parola en az 6 karakter olmalıdır.' });
+    if (!rawPassword) {
+      res.status(400).json({ error: 'Yeni kullanıcı oluştururken parola zorunludur.' });
+      return;
+    }
+    const pwError = validateStrongPassword(rawPassword);
+    if (pwError) {
+      res.status(400).json({ error: pwError });
       return;
     }
 
@@ -225,7 +231,7 @@ export function createAuthRouter(hbysDb: HbysDatabase, config: ServerConfig): Ro
 
     const id = generateId('usr');
     const now = new Date().toISOString();
-    const pwHash = hashPassword(password);
+    const pwHash = hashPassword(rawPassword);
 
     hbysDb.withTransaction(() => {
       hbysDb.db
@@ -367,6 +373,44 @@ export function createAuthRouter(hbysDb: HbysDatabase, config: ServerConfig): Ro
       const status = (err as { statusCode?: number }).statusCode || 500;
       res.status(status).json({ error: (err as Error).message });
     }
+  });
+
+  router.post('/admin/users/:id/reset-password', requirePermission('admin:manage'), (req, res) => {
+    const targetId = String(req.params['id']);
+    const rawPassword = typeof req.body?.newPassword === 'string' ? req.body.newPassword : '';
+    const pwError = validateStrongPassword(rawPassword);
+    if (pwError) {
+      res.status(400).json({ error: pwError });
+      return;
+    }
+
+    const existing = hbysDb.db.prepare('SELECT id, email FROM users WHERE id = ?').get(targetId);
+    if (!existing) {
+      res.status(404).json({ error: 'Kullanıcı bulunamadı.' });
+      return;
+    }
+
+    const now = new Date().toISOString();
+    const pwHash = hashPassword(rawPassword);
+
+    hbysDb.withTransaction(() => {
+      hbysDb.db
+        .prepare('UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?')
+        .run(pwHash, now, targetId);
+      hbysDb.db.prepare('DELETE FROM sessions WHERE user_id = ?').run(targetId);
+
+      recordAudit(hbysDb, {
+        actorUserId: req.auth!.userId,
+        actorName: req.auth!.name,
+        action: 'USER_PASSWORD_RESET',
+        entityType: 'user',
+        entityId: targetId,
+        status: 'Başarılı',
+        details: { email: String(existing['email']), sessionsRevoked: true },
+      });
+    });
+
+    res.json({ ok: true, id: targetId, sessionsRevoked: true });
   });
 
   router.get('/admin/roles', requirePermission('admin:manage'), (_req, res) => {

@@ -1,4 +1,4 @@
-import { Component, OnInit } from '@angular/core';
+import { Component, OnInit, ChangeDetectorRef } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { ReactiveFormsModule, FormBuilder, FormGroup, Validators } from '@angular/forms';
 import { MatTabsModule } from '@angular/material/tabs';
@@ -83,7 +83,8 @@ export class DoktorRandevuComponent implements OnInit {
     private fb: FormBuilder,
     private poliklinikService: PoliklinikService,
     private hastaService: HastaService,
-    private dialog: MatDialog
+    private dialog: MatDialog,
+    private cdr: ChangeDetectorRef
   ) {
     this.createForms();
   }
@@ -127,6 +128,7 @@ export class DoktorRandevuComponent implements OnInit {
     this.hastaService.getTumHastalar().subscribe((hastalar) => {
       this.hastalar = hastalar.filter((h) => h.aktif !== false);
       this.yukleniyor = false;
+      this.cdr.markForCheck();
     });
   }
 

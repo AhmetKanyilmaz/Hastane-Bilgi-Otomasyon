@@ -1,4 +1,4 @@
-import { Component, OnInit } from '@angular/core';
+import { Component, OnInit, ChangeDetectorRef } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { MatCardModule } from '@angular/material/card';
@@ -15,8 +15,10 @@ import { MatDividerModule } from '@angular/material/divider';
 import { MatDialogModule, MatDialog } from '@angular/material/dialog';
 import { MatSnackBarModule, MatSnackBar } from '@angular/material/snack-bar';
 import { MatGridListModule } from '@angular/material/grid-list';
-import { FaturalandirmaService } from './faturalama.service';
+import { FaturalandirmaService, ServiceCatalogEntry } from './faturalama.service';
 import { Fatura, FaturaItem, MaliRapor } from '../../models/fatura.model';
+import { HastaService } from '../hasta/hasta.service';
+import { Hasta } from '../../models/hasta.model';
 
 @Component({
   selector: 'app-muhasebe-ekrani',
@@ -56,14 +58,42 @@ export class MuhasebeEkraniComponent implements OnInit {
   odemeTutari: number = 0;
   odemeTipi: string = '';
 
+  yeniFaturaAcik = false;
+  yeniFaturaYukleniyor = false;
+  hastalar: Hasta[] = [];
+  hizmetKatalogu: ServiceCatalogEntry[] = [];
+  yeniFaturaForm = {
+    hastaId: '',
+    hizmetKod: '',
+    miktar: 1,
+    sigortaTip: 'SGK' as 'SGK' | 'Özel' | 'Yok',
+  };
+
   constructor(
     private faturalandirmaService: FaturalandirmaService,
+    private hastaService: HastaService,
     private snackBar: MatSnackBar,
-    private dialog: MatDialog
+    private dialog: MatDialog,
+    private cdr: ChangeDetectorRef
   ) {}
 
   ngOnInit(): void {
     this.loadData();
+    this.hastaService.getTumHastalar().subscribe({
+      next: (list) => {
+        this.hastalar = list;
+        this.cdr.markForCheck();
+      },
+    });
+    this.faturalandirmaService.getHizmetKatalogu().subscribe({
+      next: (cat) => {
+        this.hizmetKatalogu = cat;
+        if (cat.length > 0 && !this.yeniFaturaForm.hizmetKod) {
+          this.yeniFaturaForm.hizmetKod = cat[0].kod;
+        }
+        this.cdr.markForCheck();
+      },
+    });
   }
 
   loadData(): void {
@@ -75,11 +105,13 @@ export class MuhasebeEkraniComponent implements OnInit {
   loadFaturalar(): void {
     this.faturalandirmaService.getFaturalar().subscribe(faturalar => {
       this.faturalar = faturalar;
-      this.filteredFaturalar = faturalar;
+      this.filterFaturalar();
+      this.cdr.markForCheck();
     });
 
     this.faturalandirmaService.getBekleyenFaturalar().subscribe(bekleyen => {
       this.bekleyenFaturalar = bekleyen;
+      this.cdr.markForCheck();
     });
   }
 
@@ -92,6 +124,7 @@ export class MuhasebeEkraniComponent implements OnInit {
   loadMaliRapor(): void {
     this.faturalandirmaService.getMaliRapor().subscribe(rapor => {
       this.maliRapor = rapor;
+      this.cdr.markForCheck();
     });
   }
 
@@ -104,10 +137,42 @@ export class MuhasebeEkraniComponent implements OnInit {
   }
 
   yeniFatura(): void {
-    // Bu normalde bir dialog açacak
-    this.snackBar.open('Yeni fatura oluşturma özelliği eklenecek', 'Tamam', {
-      duration: 3000
-    });
+    this.yeniFaturaAcik = !this.yeniFaturaAcik;
+  }
+
+  kaydetYeniFatura(): void {
+    const hizmet = this.hizmetKatalogu.find((h) => h.kod === this.yeniFaturaForm.hizmetKod);
+    const miktar = Math.max(1, Math.round(Number(this.yeniFaturaForm.miktar || 1)));
+    if (!this.yeniFaturaForm.hastaId || !hizmet) {
+      this.snackBar.open('Hasta ve hizmet seçimi zorunludur.', 'Tamam', { duration: 3000 });
+      return;
+    }
+    this.yeniFaturaYukleniyor = true;
+    const item: FaturaItem = {
+      id: `item_${Date.now()}`,
+      kod: hizmet.kod,
+      ad: hizmet.ad,
+      kategori: hizmet.kategori,
+      miktar,
+      birimFiyat: hizmet.fiyat,
+      toplam: hizmet.fiyat * miktar,
+    };
+    this.faturalandirmaService
+      .createFatura(this.yeniFaturaForm.hastaId, [item], { sigortaTip: this.yeniFaturaForm.sigortaTip })
+      .subscribe({
+        next: (created) => {
+          this.yeniFaturaYukleniyor = false;
+          this.yeniFaturaAcik = false;
+          this.snackBar.open(`${created.faturaNo} numaralı fatura oluşturuldu.`, 'Tamam', { duration: 3000 });
+          this.loadData();
+          this.cdr.markForCheck();
+        },
+        error: (err) => {
+          this.yeniFaturaYukleniyor = false;
+          this.snackBar.open(err?.message || 'Fatura oluşturulamadı.', 'Tamam', { duration: 4000 });
+          this.cdr.markForCheck();
+        },
+      });
   }
 
   faturaDetay(fatura: Fatura): void {

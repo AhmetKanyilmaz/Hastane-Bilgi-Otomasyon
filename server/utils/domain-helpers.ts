@@ -1,3 +1,24 @@
+export const MIN_STRONG_PASSWORD_LENGTH = 12;
+
+export const FORBIDDEN_DEV_PASSWORDS = new Set([
+  '123456',
+  'HbysDemo!2026',
+  'HbysTemp!2026',
+  'admin',
+  'password',
+  'REPLACE_BEFORE_LOCAL_SEED',
+]);
+
+export function validateStrongPassword(password: string): string | null {
+  if (typeof password !== 'string' || password.length < MIN_STRONG_PASSWORD_LENGTH) {
+    return `Parola en az ${MIN_STRONG_PASSWORD_LENGTH} karakter olmalıdır.`;
+  }
+  if (FORBIDDEN_DEV_PASSWORDS.has(password)) {
+    return 'Varsayılan veya bilinen demo parolaları kullanılamaz.';
+  }
+  return null;
+}
+
 export function validateTcKimlik(tc: string): boolean {
   if (!/^[1-9]\d{10}$/.test(tc)) return false;
   const digits = tc.split('').map(Number);

@@ -87,9 +87,49 @@
 
                 <button mat-raised-button color="primary" (click)="yeniFatura()">
                   <mat-icon>add</mat-icon>
-                  Yeni Fatura
+                  {{ yeniFaturaAcik ? 'Formu Kapat' : 'Yeni Fatura' }}
                 </button>
               </div>
+
+              <mat-card *ngIf="yeniFaturaAcik" class="fatura-item" style="margin-bottom: 16px;">
+                <mat-card-header>
+                  <mat-card-title>Yeni Fatura Oluştur</mat-card-title>
+                </mat-card-header>
+                <mat-card-content>
+                  <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; align-items: center;">
+                    <mat-form-field appearance="outline">
+                      <mat-label>Hasta</mat-label>
+                      <mat-select [(ngModel)]="yeniFaturaForm.hastaId">
+                        <mat-option *ngFor="let h of hastalar" [value]="h.id">{{ h.ad }} {{ h.soyad }}</mat-option>
+                      </mat-select>
+                    </mat-form-field>
+                    <mat-form-field appearance="outline">
+                      <mat-label>Hizmet</mat-label>
+                      <mat-select [(ngModel)]="yeniFaturaForm.hizmetKod">
+                        <mat-option *ngFor="let s of hizmetKatalogu" [value]="s.kod">{{ s.ad }} (₺{{ s.fiyat | number:'1.2-2' }})</mat-option>
+                      </mat-select>
+                    </mat-form-field>
+                    <mat-form-field appearance="outline">
+                      <mat-label>Miktar</mat-label>
+                      <input matInput type="number" min="1" [(ngModel)]="yeniFaturaForm.miktar" />
+                    </mat-form-field>
+                    <mat-form-field appearance="outline">
+                      <mat-label>Sigorta Tipi</mat-label>
+                      <mat-select [(ngModel)]="yeniFaturaForm.sigortaTip">
+                        <mat-option value="SGK">SGK</mat-option>
+                        <mat-option value="Özel">Özel</mat-option>
+                        <mat-option value="Yok">Yok</mat-option>
+                      </mat-select>
+                    </mat-form-field>
+                  </div>
+                  <div style="display: flex; gap: 8px; margin-top: 8px;">
+                    <button mat-raised-button color="primary" [disabled]="yeniFaturaYukleniyor" (click)="kaydetYeniFatura()">
+                      Faturayı Oluştur
+                    </button>
+                    <button mat-stroked-button type="button" (click)="yeniFaturaAcik = false">Vazgeç</button>
+                  </div>
+                </mat-card-content>
+              </mat-card>
 
               <div class="fatura-list">
                 <mat-card *ngFor="let fatura of filteredFaturalar" class="fatura-item">

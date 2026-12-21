@@ -107,6 +107,7 @@ describe('Server Mode Frontend–Backend HTTP Integration', () => {
       .createUserServer({
         name: 'Yeni Personel',
         email: 'yeni@hastane.com',
+        password: 'StrongServer!User#2026',
         department: 'Poliklinik',
         role: 'sekreter',
       })
@@ -115,6 +116,7 @@ describe('Server Mode Frontend–Backend HTTP Integration', () => {
     const createReq = httpMock.expectOne('http://localhost:3001/api/admin/users');
     expect(createReq.request.method).toBe('POST');
     expect(createReq.request.headers.get('X-CSRF-Token')).toBe('csrf-token-xyz');
+    expect(createReq.request.body.password).toBe('StrongServer!User#2026');
     createReq.flush({ id: 'usr_new', name: 'Yeni Personel', role: 'sekreter', aktif: true });
     expect(createOk).toBeTrue();
 
@@ -122,6 +124,19 @@ describe('Server Mode Frontend–Backend HTTP Integration', () => {
     httpMock.expectOne('http://localhost:3001/api/admin/users').flush([]);
     httpMock.expectOne('http://localhost:3001/api/admin/roles').flush([]);
     httpMock.expectOne('http://localhost:3001/api/admin/audit-logs').flush([]);
+
+    // Password policy rejects empty, short, and known demo passwords before hitting API
+    let weakErr = '';
+    authService
+      .createUserServer({
+        name: 'Zayıf',
+        email: 'zayif@hastane.com',
+        password: 'HbysDemo!2026',
+        department: 'Poliklinik',
+        role: 'sekreter',
+      })
+      .subscribe({ error: (e: Error) => (weakErr = e.message) });
+    expect(weakErr).toContain('demo');
   });
 
   it('Clinical & Billing flow maps DTOs, kuruş amounts, and dates accurately', () => {

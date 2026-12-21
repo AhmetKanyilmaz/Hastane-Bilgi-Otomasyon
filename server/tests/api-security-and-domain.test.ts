@@ -590,4 +590,68 @@ test('Backend API Security, RBAC, Record Isolation, Business Logic & Persistence
     assert.ok(ordAfter);
     assert.equal(ordAfter.sonuclar.length, 1);
   });
+
+  await t.test('10. Admin user creation requires strong non-demo password and reset-password revokes sessions', async () => {
+    const admin = makeClient(baseUrl);
+    assert.equal((await admin.login('admin@hastane.com', TEST_PW)).status, 200);
+
+    // Reject missing password
+    const noPw = await admin.request('POST', '/api/admin/users', {
+      name: 'Parolasız Kullanıcı',
+      email: 'nopw@hastane.com',
+      role: 'sekreter',
+      department: 'Hasta Kabul',
+    });
+    assert.equal(noPw.status, 400);
+
+    // Reject short password (< 12 chars)
+    const shortPw = await admin.request('POST', '/api/admin/users', {
+      name: 'Kısa Parolalı',
+      email: 'shortpw@hastane.com',
+      password: 'Short!2026',
+      role: 'sekreter',
+      department: 'Hasta Kabul',
+    });
+    assert.equal(shortPw.status, 400);
+
+    // Reject known demo/default password
+    const demoPw = await admin.request('POST', '/api/admin/users', {
+      name: 'Demo Parolalı',
+      email: 'demopw@hastane.com',
+      password: 'HbysDemo!2026',
+      role: 'sekreter',
+      department: 'Hasta Kabul',
+    });
+    assert.equal(demoPw.status, 400);
+
+    // Create with strong >=12 char password
+    const initialStrongPw = 'InitialStrong!Pass#2026';
+    const created = await admin.request('POST', '/api/admin/users', {
+      name: 'Güçlü Parolalı',
+      email: 'strongpw@hastane.com',
+      password: initialStrongPw,
+      role: 'sekreter',
+      department: 'Hasta Kabul',
+    });
+    assert.equal(created.status, 201);
+    const uid = created.json.id as string;
+
+    // User logs in with initial strong password
+    const userClient = makeClient(baseUrl);
+    assert.equal((await userClient.login('strongpw@hastane.com', initialStrongPw)).status, 200);
+    assert.equal((await userClient.request('GET', '/api/auth/me')).status, 200);
+
+    // Admin resets password -> rejects weak password, accepts strong password & revokes existing session
+    assert.equal((await admin.request('POST', `/api/admin/users/${uid}/reset-password`, { newPassword: '123456' })).status, 400);
+    const resetStrongPw = 'RotatedStrong!Pass#2026';
+    const resetRes = await admin.request('POST', `/api/admin/users/${uid}/reset-password`, {
+      newPassword: resetStrongPw,
+    });
+    assert.equal(resetRes.status, 200);
+
+    // Old session is revoked (401); old password rejected (401); new password works (200)
+    assert.equal((await userClient.request('GET', '/api/auth/me')).status, 401);
+    assert.equal((await userClient.login('strongpw@hastane.com', initialStrongPw)).status, 401);
+    assert.equal((await userClient.login('strongpw@hastane.com', resetStrongPw)).status, 200);
+  });
 });

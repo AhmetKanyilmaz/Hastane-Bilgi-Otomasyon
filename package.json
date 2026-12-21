@@ -9,6 +9,7 @@
     "build:server": "tsc -p tsconfig.server.json",
     "start:server": "npm run build:server && node dist-server/index.js",
     "bootstrap:admin": "npm run build:server && node dist-server/scripts/bootstrap-admin.js",
+    "reset:password": "npm run build:server && node dist-server/scripts/reset-password.js",
     "test:server": "npm run build:server && node --test dist-server/tests/*.test.js",
     "typecheck": "tsc --noEmit -p tsconfig.app.json && tsc --noEmit -p tsconfig.server.json",
     "lint": "node scripts/lint-and-secret-check.mjs",

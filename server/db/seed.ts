@@ -1,4 +1,5 @@
 import { HbysDatabase, hashPassword } from './database.js';
+import { validateStrongPassword } from '../utils/domain-helpers.js';
 
 export const ALL_PERMISSIONS: Array<{ key: string; label: string }> = [
   { key: 'hasta:read', label: 'Hasta Görüntüleme' },
@@ -109,8 +110,6 @@ const SEED_USERS = [
   { id: 'usr_depo_burak', name: 'Burak Koç', email: 'burak.koc@hastane.com', role: 'depo_sorumlusu', department: 'Merkez Depo' },
 ];
 
-const FORBIDDEN_DEV_PASSWORDS = new Set(['123456', 'HbysDemo!2026', 'admin', 'password', 'REPLACE_BEFORE_LOCAL_SEED']);
-
 function todayIsoDate(): string {
   return new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Europe/Istanbul',
@@ -193,10 +192,9 @@ export function bootstrapAdminUser(
   if (!name || !email || !email.includes('@')) {
     throw new Error('Geçerli yönetici adı ve e-posta adresi zorunludur.');
   }
-  if (!password || password.length < 12 || FORBIDDEN_DEV_PASSWORDS.has(password)) {
-    throw new Error(
-      'Yönetici parolası en az 12 karakter olmalı ve varsayılan geliştirme parolaları kullanılamaz.'
-    );
+  const pwErr = validateStrongPassword(password);
+  if (pwErr) {
+    throw new Error(pwErr);
   }
 
   seedBaseCatalog(hbysDb);
